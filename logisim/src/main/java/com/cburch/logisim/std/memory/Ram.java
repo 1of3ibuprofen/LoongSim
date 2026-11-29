@@ -96,6 +96,7 @@ public class Ram extends Mem {
     public Value getLogValue(InstanceState state, Object option) {
       if (option instanceof Long) {
         MemState s = (MemState) state.getData();
+        if (s == null) return Value.NIL;
         long addr = ((Long) option).longValue();
         return Value.createKnown(BitWidth.create(s.getDataBits()), s.getContents().get(addr));
       } else {
@@ -174,6 +175,7 @@ public class Ram extends Mem {
   }
   
   public static void closeHexFrame(RamState state) {
+    if (state == null) return;
     MemContents contents = state.getContents();
     HexFrame ret;
     synchronized (windowRegistry) {
@@ -185,8 +187,8 @@ public class Ram extends Mem {
 
   @Override
   public HexFrame getHexFrame(Project proj, Instance instance, CircuitState circState) {
-    RamState ret = (RamState) instance.getData(circState);
-    return getHexFrame((ret == null) ? getNewContents(instance.getAttributeSet()) : ret.getContents(), proj, instance);
+    MemState ret = getState(instance, circState);
+    return getHexFrame(ret.getContents(), proj, instance);
   }
   
   public boolean reset(CircuitState state, Instance instance) {

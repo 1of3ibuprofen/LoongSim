@@ -53,6 +53,7 @@ public final class UpdateDialog extends JDialog {
   private Path downloaded;
   private boolean installing;
   private boolean folderOpened;
+  private volatile boolean closed;
 
   public static void show(Window owner) {
     if (active != null && active.isDisplayable()) { active.toFront(); return; }
@@ -97,6 +98,7 @@ public final class UpdateDialog extends JDialog {
     close.addActionListener(e -> closeWindow());
     addWindowListener(new WindowAdapter() {
       @Override public void windowClosing(WindowEvent e) { closeWindow(); }
+      @Override public void windowClosed(WindowEvent e) { closeWindow(); }
     });
     pack(); setLocationRelativeTo(owner);
   }
@@ -150,19 +152,31 @@ public final class UpdateDialog extends JDialog {
               installer, directory, (received, total) -> publish(received), this::isCancelled);
           return installerFile;
         } finally {
-          if (installerFile == null) {
+          if (installerFile != null && (isCancelled() || closed)) {
+            deleteInstallerFile(installerFile);
+            installerFile = null;
+          } else if (installerFile == null) {
             try { Files.deleteIfExists(directory); } catch (IOException ignored) { }
           }
         }
       }
       @Override protected void process(List<Long> values) {
-        if (!isDisplayable()) return;
+        if (!isDisplayable() || closed) return;
         long received = values.get(values.size() - 1);
         progress.setValue((int) (received * 100 / installer.getSize()));
         progress.setString(String.format("%.1f / %.1f MB", received / 1048576.0, installer.getSize() / 1048576.0));
       }
       @Override protected void done() {
-        if (!isDisplayable()) return;
+        if (!isDisplayable() || closed) {
+          if (!isCancelled()) {
+            try {
+              Path file = get();
+              if (!folderOpened) deleteInstallerFile(file);
+            } catch (CancellationException | ExecutionException ignored) {
+            } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+          }
+          return;
+        }
         close.setText(S.get("updateClose")); page.setEnabled(true); download.setEnabled(true);
         progress.setVisible(false);
         try {
@@ -208,7 +222,8 @@ public final class UpdateDialog extends JDialog {
   }
 
   private void closeWindow() {
-    if (installing) return;
+    if (installing || closed) return;
+    closed = true;
     if (worker != null && !worker.isDone()) worker.cancel(true);
     if (!folderOpened) cleanupDownloadedInstaller();
     dispose();
@@ -218,6 +233,10 @@ public final class UpdateDialog extends JDialog {
   private void cleanupDownloadedInstaller() {
     Path file = downloaded;
     downloaded = null;
+    deleteInstallerFile(file);
+  }
+
+  private static void deleteInstallerFile(Path file) {
     if (file == null) return;
     try {
       Files.deleteIfExists(file);

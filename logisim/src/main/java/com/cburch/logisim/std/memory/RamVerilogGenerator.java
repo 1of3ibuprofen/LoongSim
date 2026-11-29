@@ -52,15 +52,17 @@ final class RamVerilogGenerator extends MemoryVerilogGenerator {
         + name + "_valid" + word + ") ? " + name + "_data" + word + " : " + bits + "'b0;");
     // Clear the valid bits, so every address reads zero immediately and the data array
     // can still be implemented as ordinary single-port memory.
-    code.add("   always @(" + clock.edge + (hasClear ? " or posedge " + clear : "") + ") begin");
-    if (hasClear) code.add("      if (" + clear + ") " + name + "_valid <= 0;");
-    code.add("      " + (hasClear ? "else " : "") + "if (" + writeEnabled + ") "
-        + name + "_valid" + word + " <= 1'b1;");
-    code.add("   end");
-    code.add("   always @(" + clock.edge + ") begin");
-    code.add("      if (!" + clear + " && " + writeEnabled + ") " + name + "_data" + word
-        + " <= " + data + ";");
-    code.add("   end");
+    if (clock.connected) {
+      code.add("   always @(" + clock.edge + (hasClear ? " or posedge " + clear : "") + ") begin");
+      if (hasClear) code.add("      if (" + clear + ") " + name + "_valid <= 0;");
+      code.add("      " + (hasClear ? "else " : "") + "if (" + writeEnabled + ") "
+          + name + "_valid" + word + " <= 1'b1;");
+      code.add("   end");
+      code.add("   always @(" + clock.edge + ") begin");
+      code.add("      if (!" + clear + " && " + writeEnabled + ") " + name + "_data" + word
+          + " <= " + data + ";");
+      code.add("   end");
+    }
     driveOutput(code, nets, component, RamAppearance.getDataOutIndex(0, attrs), name + "_read");
     return code;
   }

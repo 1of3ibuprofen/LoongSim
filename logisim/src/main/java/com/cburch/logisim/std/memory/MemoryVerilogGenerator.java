@@ -17,24 +17,35 @@ abstract class MemoryVerilogGenerator extends AbstractHDLGeneratorFactory {
   static final class Clock {
     final String edge;
     final String enable;
+    final boolean connected;
 
-    Clock(String edge, String enable) {
+    Clock(String edge, String enable, boolean connected) {
       this.edge = edge;
       this.enable = enable;
+      this.connected = connected;
     }
   }
 
   final Clock clock(Netlist nets, NetlistComponent component, int port, boolean rising) {
     String tree = GetClockNetName(component, port, nets);
     if (tree.isEmpty()) {
-      return new Clock((rising ? "posedge " : "negedge ")
-          + GetNetName(component, port, true, VERILOG, nets),
-          component.EndIsConnected(port) ? "1'b1" : "1'b0");
+      boolean connected = component.EndIsConnected(port);
+      return new Clock(
+          connected ? (rising ? "posedge " : "negedge ") + GetNetName(component, port, true, VERILOG, nets) : "",
+          connected ? "1'b1" : "1'b0",
+          connected);
+    }
+    if (nets.RequiresGlobalClockConnection()) {
+      return new Clock(
+          (rising ? "posedge " : "negedge ") + tree + "[" + ClockHDLGeneratorFactory.GlobalClockIndex + "]",
+          "1'b1",
+          true);
     }
     int tick = rising ? ClockHDLGeneratorFactory.PositiveEdgeTickIndex
         : ClockHDLGeneratorFactory.NegativeEdgeTickIndex;
     return new Clock("posedge " + tree + "[" + ClockHDLGeneratorFactory.GlobalClockIndex + "]",
-        nets.RequiresGlobalClockConnection() ? "1'b1" : tree + "[" + tick + "]");
+        tree + "[" + tick + "]",
+        true);
   }
 
   final void driveOutput(List<String> code, Netlist nets, NetlistComponent component,

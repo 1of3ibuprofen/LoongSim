@@ -36,13 +36,15 @@ final class SimpleCounterVerilogGenerator extends MemoryVerilogGenerator {
     var code = new ArrayList<String>();
     code.add("   reg [" + (bits - 1) + ":0] " + count + " = 0;");
     code.add("   wire " + zero + " = (" + count + " == 0);");
-    code.add("   always @(" + clock.edge + (hasReset ? " or posedge " + reset : "") + ") begin");
-    if (hasReset) code.add("      if (" + reset + ") " + count + " <= 0;");
-    code.add("      " + (hasReset ? "else " : "") + "if (" + clock.enable + ") begin");
-    code.add("         if (" + count + " == " + limit + ") " + count + " <= 0;");
-    code.add("         else " + count + " <= " + count + " + 1'b1;");
-    code.add("      end");
-    code.add("   end");
+    if (clock.connected) {
+      code.add("   always @(" + clock.edge + (hasReset ? " or posedge " + reset : "") + ") begin");
+      if (hasReset) code.add("      if (" + reset + ") " + count + " <= 0;");
+      code.add("      " + (hasReset ? "else " : "") + "if (" + clock.enable + ") begin");
+      code.add("         if (" + count + " == " + limit + ") " + count + " <= 0;");
+      code.add("         else " + count + " <= " + count + " + 1'b1;");
+      code.add("      end");
+      code.add("   end");
+    }
     driveOutput(code, nets, component, SimpleCounter.VALUE, count);
     driveOutput(code, nets, component, SimpleCounter.ZERO, zero);
     return code;

@@ -160,11 +160,11 @@ public class ProjectActions {
     try {
       file = loader.openLogisimFile(templReader);
     } catch (IOException ex) {
-      displayException(baseProject.getFrame(), ex);
+      displayException(baseProject == null ? null : baseProject.getFrame(), ex);
       file = createEmptyFile(loader, baseProject);
     } catch (LoadFailedException ex) {
       if (!ex.isShown()) {
-        displayException(baseProject.getFrame(), ex);
+        displayException(baseProject == null ? null : baseProject.getFrame(), ex);
       }
       file = createEmptyFile(loader, baseProject);
     } finally {
@@ -387,7 +387,7 @@ public class ProjectActions {
   }
 
   public static void doQuit() {
-    if (confirmQuit(true)) System.exit(0);
+    if (confirmQuit(false)) System.exit(0);
   }
 
   public static boolean confirmQuitForUpdate() {
@@ -488,6 +488,8 @@ public class ProjectActions {
           f = new File(f.getParentFile(), name);
         } else if (result == options[1]) {
           f = new File(f.getParentFile(), old + circExt);
+        } else if (result != options[2]) {
+          return false;
         }
       }
     }

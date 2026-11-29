@@ -230,7 +230,10 @@ final class FpgaMappingDialog extends JDialog {
       selectionHint.setText("当前端口: " + port + (needsSplit
           ? "。可先拆分映射，再分别选择资源。" : "。请在下方选择资源。"));
     }
-    Set<String> used = new HashSet<>(mappings.values());
+    Set<String> used = new HashSet<>();
+    for (Map.Entry<String, String> entry : mappings.entrySet()) {
+      if (port == null || !entry.getKey().equals(port.getName())) used.add(entry.getValue());
+    }
     backButton.setVisible(selectedArea != null);
     resourcePath.setText(selectedArea == null ? "第一步：选择资源类别" : "第二步：选择" + categoryTitle(selectedArea));
     boolean display = selectedArea == LoongSimBoardCatalog.Area.DISPLAY;

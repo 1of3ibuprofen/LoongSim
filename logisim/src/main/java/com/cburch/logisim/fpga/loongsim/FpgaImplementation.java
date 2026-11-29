@@ -160,9 +160,13 @@ public final class FpgaImplementation {
     String scan = Files.readString(directory.resolve("logs/usb-scan.log"), StandardCharsets.UTF_8);
     String d2xx = "";
     if (selection != CableSelection.XILINX && tools.hasD2xxLoader()) {
-      FpgaToolProcess.run(tools, directory, List.of(tools.xilinxLoader().toString(), "--scan-d2xx"),
-          "d2xx-scan.log", null);
-      d2xx = Files.readString(directory.resolve("logs/d2xx-scan.log"), StandardCharsets.UTF_8);
+      try {
+        FpgaToolProcess.run(tools, directory, List.of(tools.xilinxLoader().toString(), "--scan-d2xx"),
+            "d2xx-scan.log", null);
+        d2xx = Files.readString(directory.resolve("logs/d2xx-scan.log"), StandardCharsets.UTF_8);
+      } catch (IOException exception) {
+        log(sink, "Windows FTDI D2XX 扫描失败，将继续使用 USB 扫描结果：" + exception.getMessage());
+      }
     }
     DownloadCable resolved = cableFromScans(scan, d2xx, selection);
     String family = resolved.name.startsWith("xilinxPlatformCableUsb")

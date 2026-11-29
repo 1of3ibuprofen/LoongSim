@@ -57,9 +57,11 @@ final class FpgaWorkbench extends JFrame {
   private boolean bitstreamComplete;
   private boolean buildingBitstream;
   private volatile boolean designChanged;
+  private volatile Thread exportThread;
   private Project sourceProject;
   private boolean listening;
   private final ProjectListener designListener = event -> {
+    if (Thread.currentThread() == exportThread) return;
     int action = event.getAction();
     if (action == ProjectEvent.ACTION_START || action == ProjectEvent.ACTION_MERGE
         || action == ProjectEvent.UNDO_START || action == ProjectEvent.REDO_START
@@ -274,8 +276,13 @@ final class FpgaWorkbench extends JFrame {
                 ? (com.cburch.logisim.gui.main.Frame) owner : null;
         Project project = frame == null ? null : frame.getProject();
         Circuit circuit = project == null ? null : project.getCurrentCircuit();
-        return new LoongSimFpgaFlow().generateVerilog(project, circuit, outputDirectory,
-            FpgaWorkbench.this::appendLog);
+        exportThread = Thread.currentThread();
+        try {
+          return new LoongSimFpgaFlow().generateVerilog(project, circuit, outputDirectory,
+              FpgaWorkbench.this::appendLog);
+        } finally {
+          exportThread = null;
+        }
       }
 
       @Override
@@ -459,15 +466,19 @@ final class FpgaWorkbench extends JFrame {
     if (lastProjectDirectory == null && !busy) return;
     boolean first = !designChanged;
     designChanged = true;
-    buildingBitstream = false;
-    mappingComplete = false;
-    synthesisComplete = false;
-    bitstreamComplete = false;
-    mappingStatus.setText("需重新映射");
-    yosysStatus.setText("等待端口映射");
-    implementationStatus.setText("电路已修改");
-    setBusy(busy);
-    if (first) appendLog("电路已修改或切换，旧位流已停用，请重新生成。");
+    Runnable updateUi = () -> {
+      buildingBitstream = false;
+      mappingComplete = false;
+      synthesisComplete = false;
+      bitstreamComplete = false;
+      mappingStatus.setText("需重新映射");
+      yosysStatus.setText("等待端口映射");
+      implementationStatus.setText("电路已修改");
+      setBusy(busy);
+      if (first) appendLog("电路已修改或切换，旧位流已停用，请重新生成。");
+    };
+    if (SwingUtilities.isEventDispatchThread()) updateUi.run();
+    else SwingUtilities.invokeLater(updateUi);
   }
 
   @Override public void dispose() {
