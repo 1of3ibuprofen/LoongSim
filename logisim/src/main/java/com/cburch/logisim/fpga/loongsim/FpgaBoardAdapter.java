@@ -62,9 +62,15 @@ final class FpgaBoardAdapter {
 
   static MappingResult applyMapping(Path project, String top, List<FpgaPort> ports,
       Map<String, String> mappings, List<FpgaPort> targets) throws IOException {
+    return applyMapping(project, top, ports, mappings, targets, FpgaTargetPlatform.LOONGSON_BOX);
+  }
+
+  static MappingResult applyMapping(Path project, String top, List<FpgaPort> ports,
+      Map<String, String> mappings, List<FpgaPort> targets,
+      FpgaTargetPlatform platform) throws IOException {
     String logical = logicalModule(project);
     if (mappings.values().stream().anyMatch(LoongSimBoardCatalog::isVirtualResource)) {
-      FpgaDisplayMapping display = new FpgaDisplayMapping(ports, targets, mappings);
+      FpgaDisplayMapping display = new FpgaDisplayMapping(ports, targets, mappings, platform);
       display.write(project, top, logical, PREFIX);
       return new MappingResult(display.physicalPorts, display.physicalMappings);
     }

@@ -51,21 +51,106 @@ public final class LoongSimBoardCatalog {
   public static Area areaFor(String resourceId) {
     String base = resourceId.replaceFirst("\\[.*$", "");
     switch (base) {
-      case "clk": return Area.CLOCK;
-      case "resetn": return Area.RESET;
-      case "switch": return Area.SWITCH;
-      case "btn_step": return Area.STEP;
-      case "led": return Area.LED;
+      case "clk":
+      case "clk_50M": return Area.CLOCK;
+      case "resetn":
+      case "reset_btn":
+      case "clock_btn": return Area.RESET;
+      case "switch":
+      case "dip_sw": return Area.SWITCH;
+      case "btn_step":
+      case "touch_btn": return Area.STEP;
+      case "led":
+      case "leds": return Area.LED;
       case "led_rg0":
       case "led_rg1": return Area.COLOR_LED;
       case "num_a_g":
       case "num_csn":
+      case "dpy0":
+      case "dpy1":
       case "digit": return Area.DISPLAY;
       case "btn_key_col":
       case "btn_key_row":
       case "keypad": return Area.KEYPAD;
       default: throw new IllegalArgumentException("Unknown A7 resource: " + resourceId);
     }
+  }
+
+  public static List<Area> areas(FpgaTargetPlatform platform) {
+    if (platform == null || !platform.isRemote()) {
+      return List.of(Area.values());
+    }
+    return List.of(Area.CLOCK, Area.RESET, Area.SWITCH, Area.STEP, Area.LED, Area.DISPLAY);
+  }
+
+  public static String areaNumber(Area area, FpgaTargetPlatform platform) {
+    if (platform != null && platform.isRemote() && area == Area.DISPLAY) return "06";
+    return area.getNumber();
+  }
+
+  public static String areaLabel(Area area, FpgaTargetPlatform platform) {
+    if (platform == null || !platform.isRemote()) return area.getLabel();
+    switch (area) {
+      case CLOCK: return "系统时钟 · 50 MHz";
+      case RESET: return "功能按钮 · BTN6 (RST) / BTN5 (CLK)";
+      case SWITCH: return "拨码开关 · SW1–SW32";
+      case STEP: return "通用按钮 · BTN1–BTN4";
+      case LED: return "单色 LED · D1–D16";
+      case DISPLAY: return "数码管 · dpy0 / dpy1";
+      default: return area.getLabel();
+    }
+  }
+
+  public static int areaX(Area area, FpgaTargetPlatform platform) {
+    if (platform == null || !platform.isRemote()) return area.getX();
+    switch (area) {
+      case RESET: return 590;
+      case SWITCH: return 74;
+      case STEP: return 712;
+      case LED: return 490;
+      case DISPLAY: return 246;
+      default: return -1;
+    }
+  }
+
+  public static int areaY(Area area, FpgaTargetPlatform platform) {
+    if (platform == null || !platform.isRemote()) return area.getY();
+    switch (area) {
+      case RESET: return 515;
+      case SWITCH: return 533;
+      case STEP: return 556;
+      case LED: return 102;
+      case DISPLAY: return 81;
+      default: return -1;
+    }
+  }
+
+  public static int areaWidth(Area area, FpgaTargetPlatform platform) {
+    if (platform == null || !platform.isRemote()) return area.getWidth();
+    switch (area) {
+      case RESET: return 114;
+      case SWITCH: return 496;
+      case STEP: return 224;
+      case LED: return 448;
+      case DISPLAY: return 200;
+      default: return 0;
+    }
+  }
+
+  public static int areaHeight(Area area, FpgaTargetPlatform platform) {
+    if (platform == null || !platform.isRemote()) return area.getHeight();
+    switch (area) {
+      case RESET: return 100;
+      case SWITCH: return 56;
+      case STEP: return 58;
+      case LED: return 96;
+      case DISPLAY: return 152;
+      default: return 0;
+    }
+  }
+
+  public static boolean hasAreaLocation(Area area, FpgaTargetPlatform platform) {
+    return areaX(area, platform) >= 0 && areaY(area, platform) >= 0;
   }
 
   public static boolean isActiveLowLed(String resourceId) {
@@ -129,6 +214,66 @@ public final class LoongSimBoardCatalog {
           return id.startsWith("switch[") || id.startsWith("led[") ? -bit : bit;
         }));
     return Collections.unmodifiableList(visible);
+  }
+
+  public static List<FpgaResource> mappingResources(FpgaTargetPlatform platform) {
+    if (platform == null || !platform.isRemote()) {
+      return mappingResources();
+    }
+    List<FpgaResource> visible = new ArrayList<>();
+    for (FpgaResource resource : resources(platform)) {
+      String id = resource.getId();
+      if (isVirtualResource(id) || (resource.getWidth() == 1
+          && !id.startsWith("dpy0") && !id.startsWith("dpy1"))) {
+        visible.add(resource);
+      }
+    }
+    visible.sort(java.util.Comparator.comparingInt((FpgaResource resource) -> areaFor(resource.getId()).ordinal())
+        .thenComparingInt(resource -> resource.getId().equals("clock_btn") ? 1 : 0)
+        .thenComparingInt(resource -> {
+          String id = resource.getId();
+          int bracket = id.indexOf('[');
+          if (bracket < 0) return 0;
+          return Integer.parseInt(id.substring(bracket + 1, id.indexOf(']', bracket)));
+        }));
+    return Collections.unmodifiableList(visible);
+  }
+
+  public static List<FpgaResource> resources(FpgaTargetPlatform platform) {
+    if (platform == null || !platform.isRemote()) {
+      return resources();
+    }
+    List<FpgaResource> resources = new ArrayList<>();
+    add(resources, "clk_50M", "系统时钟 (50 MHz)", "时钟", FpgaResource.Direction.INPUT, 1);
+    add(resources, "reset_btn", "复位按钮 (BTN6)", "按键", FpgaResource.Direction.INPUT, 1);
+    add(resources, "clock_btn", "时钟按钮 (BTN5)", "按键", FpgaResource.Direction.INPUT, 1);
+    addRemoteBus(resources, "touch_btn", "触摸按钮", "按键", FpgaResource.Direction.INPUT, 4);
+    addRemoteBus(resources, "dip_sw", "拨码开关", "拨码", FpgaResource.Direction.INPUT, 32);
+    addRemoteBus(resources, "leds", "单色 LED", "LED", FpgaResource.Direction.OUTPUT, 16);
+    addRemoteBus(resources, "dpy0", "数码管 0 原始段", "数码管", FpgaResource.Direction.OUTPUT, 8);
+    addRemoteBus(resources, "dpy1", "数码管 1 原始段", "数码管", FpgaResource.Direction.OUTPUT, 8);
+    for (int digit = 0; digit < platform.displayCount(); digit++) {
+      add(resources, "digit[" + digit + "]", "数码管 " + digit, "数码管",
+          FpgaResource.Direction.OUTPUT, 7);
+      for (char segment = 'a'; segment <= 'g'; segment++) {
+        add(resources, "digit[" + digit + "]." + segment,
+            "数码管 " + digit + " · 段 " + segment, "数码管", FpgaResource.Direction.OUTPUT, 1);
+      }
+      add(resources, "digit[" + digit + "].hex", "数码管 " + digit + " · 16进制数值",
+          "数码管", FpgaResource.Direction.OUTPUT, 4);
+    }
+    return Collections.unmodifiableList(resources);
+  }
+
+  private static void addRemoteBus(List<FpgaResource> resources, String id, String label, String group,
+      FpgaResource.Direction direction, int width) {
+    add(resources, id, label + "（总线）", group, direction, width);
+    for (int bit = 0; bit < width; bit++) {
+      String physicalLabel = "dip_sw".equals(id) ? label + " SW" + (bit + 1)
+          : "leds".equals(id) ? label + " D" + (bit + 1)
+          : "touch_btn".equals(id) ? label + " BTN" + (bit + 1) : label + "[" + bit + "]";
+      add(resources, id + "[" + bit + "]", physicalLabel, group, direction, 1);
+    }
   }
 
   public static List<FpgaResource> resources() {

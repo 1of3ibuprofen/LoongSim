@@ -3,6 +3,7 @@ package com.cburch.logisim.gui.main;
 import com.cburch.logisim.fpga.loongsim.FpgaPort;
 import com.cburch.logisim.fpga.loongsim.FpgaResource;
 import com.cburch.logisim.fpga.loongsim.FpgaResourcePosition;
+import com.cburch.logisim.fpga.loongsim.FpgaTargetPlatform;
 import com.cburch.logisim.fpga.loongsim.LoongSimBoardCatalog;
 import com.cburch.logisim.fpga.loongsim.LoongSimFpgaFlow;
 import com.cburch.logisim.util.ApplicationIcon;
@@ -38,8 +39,9 @@ import javax.swing.ListSelectionModel;
 /** Port-to-board mapping dialog. Incompatible board resources remain disabled. */
 final class FpgaMappingDialog extends JDialog {
   private static final long serialVersionUID = 1L;
+  private final FpgaTargetPlatform platform;
   private final List<FpgaPort> ports;
-  private final List<FpgaResource> resources = LoongSimBoardCatalog.mappingResources();
+  private final List<FpgaResource> resources;
   private final List<FpgaPort> mappingPorts = new ArrayList<>();
   private LoongSimBoardCatalog.Area selectedArea;
   private final JButton backButton = new JButton("返回类别");
@@ -64,9 +66,11 @@ final class FpgaMappingDialog extends JDialog {
   private final JLabel status = new JLabel("尚未完成映射");
   private boolean confirmed;
 
-  private FpgaMappingDialog(Window owner, List<FpgaPort> ports) {
+  private FpgaMappingDialog(Window owner, List<FpgaPort> ports, FpgaTargetPlatform platform) {
     super(owner, "LoongSim · FPGA 端口映射", ModalityType.APPLICATION_MODAL);
     ApplicationIcon.attach(this);
+    this.platform = platform == null ? FpgaTargetPlatform.LOONGSON_BOX : platform;
+    this.resources = LoongSimBoardCatalog.mappingResources(this.platform);
     this.ports = new ArrayList<>(ports);
     for (FpgaPort port : ports) mappingPorts.addAll(port.componentParts());
     setDefaultCloseOperation(DISPOSE_ON_CLOSE);
@@ -78,7 +82,11 @@ final class FpgaMappingDialog extends JDialog {
   }
 
   static Map<String, String> show(Window owner, List<FpgaPort> ports) {
-    FpgaMappingDialog dialog = new FpgaMappingDialog(owner, ports);
+    return show(owner, ports, FpgaTargetPlatform.LOONGSON_BOX);
+  }
+
+  static Map<String, String> show(Window owner, List<FpgaPort> ports, FpgaTargetPlatform platform) {
+    FpgaMappingDialog dialog = new FpgaMappingDialog(owner, ports, platform);
     dialog.setVisible(true);
     return dialog.confirmed ? new LinkedHashMap<>(dialog.mappings) : null;
   }
@@ -98,7 +106,7 @@ final class FpgaMappingDialog extends JDialog {
     JLabel title = new JLabel("把电路端口映射到FPGA板卡资源");
     title.setFont(title.getFont().deriveFont(Font.BOLD, 20f));
     panel.add(title, BorderLayout.WEST);
-    panel.add(new JLabel("A7 · " + LoongSimBoardCatalog.DEVICE), BorderLayout.EAST);
+    panel.add(new JLabel(platform.boardTitle() + " · " + platform.deviceLabel()), BorderLayout.EAST);
     return panel;
   }
 
@@ -156,21 +164,26 @@ final class FpgaMappingDialog extends JDialog {
     JPanel panel = new JPanel(new BorderLayout(0, 8));
     panel.add(selectionHint, BorderLayout.NORTH);
     ImageIcon image = loadBoardImage();
-    boardView = new FpgaBoardView(image == null ? null : image.getImage());
+    boardView = new FpgaBoardView(image == null ? null : image.getImage(), platform);
     resourceScroll = new JScrollPane(resourcePanel);
     resourceScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
     resourceScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
     resourceScroll.setPreferredSize(new Dimension(0, 260));
     resourceScroll.getVerticalScrollBar().setUnitIncrement(18);
     JPanel resourceChooser = new JPanel(new BorderLayout(0, 6));
-    resourceChooser.setBorder(BorderFactory.createTitledBorder("可选板卡资源（编号对应上图）"));
+    resourceChooser.setBorder(BorderFactory.createTitledBorder(
+        platform.hasBoardImage() ? "可选板卡资源（编号对应上图）" : "可选板卡资源"));
     JPanel navigation = new JPanel(new BorderLayout(8, 4));
     JPanel path = new JPanel(new BorderLayout(8, 4));
     backButton.addActionListener(event -> { selectedArea = null; refreshResources(); });
     path.add(backButton, BorderLayout.WEST);
     path.add(resourcePath, BorderLayout.CENTER);
     navigation.add(path, BorderLayout.NORTH);
-    for (int position = 0; position < 8; position++) displayPosition.addItem("数码管 " + position + " · 左起" + (position + 1));
+    for (int position = 0; position < platform.displayCount(); position++) {
+      displayPosition.addItem(platform.isRemote()
+          ? (position == 0 ? "数码管 0（右位 · dpy0）" : "数码管 1（左位 · dpy1）")
+          : "数码管 " + position + " · 左起" + (position + 1));
+    }
     displayOptions.add(new JLabel("显示位置："));
     displayOptions.add(displayPosition);
     displayOptions.add(new JLabel("接收信号："));
@@ -182,12 +195,14 @@ final class FpgaMappingDialog extends JDialog {
     hints.add(resourceHelp);
     locationHint.setForeground(new Color(185, 28, 28));
     locationHint.setFont(locationHint.getFont().deriveFont(Font.BOLD));
+    locationHint.setVisible(platform.hasBoardImage());
     hints.add(locationHint);
     navigation.add(hints, BorderLayout.SOUTH);
     resourceChooser.add(navigation, BorderLayout.NORTH);
     resourceChooser.add(resourceScroll, BorderLayout.CENTER);
     resourceChooser.add(segmentGuide, BorderLayout.EAST);
     JPanel boardContent = new JPanel(new BorderLayout(0, 8));
+    boardView.setVisible(platform.hasBoardImage());
     boardContent.add(boardView, BorderLayout.NORTH);
     boardContent.add(resourceChooser, BorderLayout.CENTER);
     panel.add(boardContent, BorderLayout.CENTER);
@@ -241,22 +256,27 @@ final class FpgaMappingDialog extends JDialog {
     segmentGuide.setVisible(display && displayMode.getSelectedIndex() == 0);
     resourceHelp.setText(display
         ? (displayMode.getSelectedIndex() == 0
-            ? "逐段连接 a～g，或连接7位段选；未连接的段不亮。位选由 LoongSim 完成。"
+            ? (platform.isRemote()
+                ? "逐段连接 a～g，或连接7位段选；未连接的段不亮。"
+                : "逐段连接 a～g，或连接7位段选；未连接的段不亮。位选由 LoongSim 完成。")
             : port != null && port.isDecodedHexDisplay()
                 ? "电路中的数码显示已经将 4 位数值译码，直接选择板上显示位置。"
-                : "4位数值译码为 0～F；位选由 LoongSim 完成。")
+                : (platform.isRemote()
+                    ? "4位数值译码为 0～F，直驱对应数码管。"
+                    : "4位数值译码为 0～F；位选由 LoongSim 完成。"))
         : selectedArea == LoongSimBoardCatalog.Area.KEYPAD
             ? "按实物从上到下、从左到右选择按键。按下为1，松开为0；扫描和防抖由 LoongSim 完成。"
             : "灰色资源表示方向、位宽或资源占用不兼容。");
     if (selectedArea == null) {
-      for (LoongSimBoardCatalog.Area area : LoongSimBoardCatalog.Area.values()) {
+      for (LoongSimBoardCatalog.Area area : LoongSimBoardCatalog.areas(platform)) {
         long count = resources.stream().filter(resource -> LoongSimBoardCatalog.areaFor(resource.getId()) == area)
             .filter(resource -> port != null && resource.accepts(port)
                 && (!isConflicting(resource, used) || resource.getId().equals(mappingFor(port))))
             .map(resource -> LoongSimBoardCatalog.isDisplay(resource.getId())
                 ? "digit[" + LoongSimBoardCatalog.displayPosition(resource.getId()) + "]" : resource.getId())
             .distinct().count();
-        JButton category = new JButton("<html><b>" + area.getNumber() + " · " + categoryTitle(area)
+        JButton category = new JButton("<html><b>" + LoongSimBoardCatalog.areaNumber(area, platform)
+            + " · " + categoryTitle(area)
             + "</b><br><small>可选 " + count + " 项</small></html>");
         category.addActionListener(event -> {
           selectedArea = area;
@@ -270,7 +290,7 @@ final class FpgaMappingDialog extends JDialog {
       if (LoongSimBoardCatalog.areaFor(resource.getId()) != selectedArea) continue;
       if (display && (LoongSimBoardCatalog.displayPosition(resource.getId()) != displayPosition.getSelectedIndex()
           || LoongSimBoardCatalog.isHexDisplay(resource.getId()) != (displayMode.getSelectedIndex() == 1))) continue;
-      String number = LoongSimBoardCatalog.areaFor(resource.getId()).getNumber();
+      String number = LoongSimBoardCatalog.areaNumber(LoongSimBoardCatalog.areaFor(resource.getId()), platform);
       String title = resource.getLabel();
       String detail = (resource.getDirection() == FpgaResource.Direction.INPUT ? "输入" : "输出")
           + " · " + resource.getWidth() + " 位";
@@ -281,7 +301,7 @@ final class FpgaMappingDialog extends JDialog {
         detail = segment >= 0 ? "1 = 亮，0 = 灭"
             : LoongSimBoardCatalog.isHexDisplay(resource.getId()) ? "显示 0～F" : "a～g 的亮灭信号";
       } else {
-        FpgaResourcePosition position = FpgaResourcePosition.forResource(resource.getId());
+        FpgaResourcePosition position = FpgaResourcePosition.forResource(resource.getId(), platform);
         if (position != null) detail = position.getBrief();
       }
       JButton button = new JButton("<html><b>" + number + "</b> · "
@@ -294,7 +314,7 @@ final class FpgaMappingDialog extends JDialog {
           && (!isConflicting(resource, used) || resource.getId().equals(mappingFor(port)));
       button.setEnabled(compatible);
       if (resource.getId().equals(mappingFor(port))) button.setBackground(new Color(220, 252, 231));
-      FpgaResourcePosition position = FpgaResourcePosition.forResource(resource.getId());
+      FpgaResourcePosition position = FpgaResourcePosition.forResource(resource.getId(), platform);
       String positionText = position == null ? "" : position.getDescription() + "。";
       button.setToolTipText(positionText + (compatible ? "点击建立映射" : "方向、位宽或资源占用不兼容"));
       button.addActionListener(event -> assign(resource));
@@ -335,7 +355,7 @@ final class FpgaMappingDialog extends JDialog {
 
   private void showResourceLocation(String id) {
     boardView.highlightResource(id);
-    FpgaResourcePosition position = FpgaResourcePosition.forResource(id);
+    FpgaResourcePosition position = FpgaResourcePosition.forResource(id, platform);
     locationHint.setText(position == null
         ? "位置参考：按上图朝向摆放板卡，图中突出显示对应的资源区域。"
         : "位置：" + position.getLabel() + " — " + position.getDescription() + "（以上图朝向为准）");
@@ -468,12 +488,12 @@ final class FpgaMappingDialog extends JDialog {
     }
   }
 
-  private static String categoryTitle(LoongSimBoardCatalog.Area area) {
+  private String categoryTitle(LoongSimBoardCatalog.Area area) {
     switch (area) {
-      case CLOCK: return "系统时钟";
-      case RESET: return "复位键";
+      case CLOCK: return platform.isRemote() ? "系统时钟 · 50 MHz" : "系统时钟";
+      case RESET: return platform.isRemote() ? "功能按钮 (RST / CLK)" : "复位键";
       case SWITCH: return "拨码开关";
-      case STEP: return "按钮";
+      case STEP: return platform.isRemote() ? "通用按钮 (BTN1–BTN4)" : "按钮";
       case LED: return "单色 LED";
       case COLOR_LED: return "双色 LED";
       case DISPLAY: return "数码管";
@@ -494,10 +514,10 @@ final class FpgaMappingDialog extends JDialog {
   }
 
   private ImageIcon loadBoardImage() {
-    java.net.URL bundled = getClass().getResource("/resources/loongsim/board-front.png");
+    java.net.URL bundled = getClass().getResource(platform.boardImageClasspath());
     if (bundled != null) return new ImageIcon(bundled);
     for (Path root : roots()) {
-      Path candidate = root.resolve(LoongSimBoardCatalog.IMAGE_RESOURCE).normalize();
+      Path candidate = root.resolve(platform.boardImageRelativePath()).normalize();
       if (candidate.toFile().isFile()) return new ImageIcon(candidate.toString());
     }
     return null;

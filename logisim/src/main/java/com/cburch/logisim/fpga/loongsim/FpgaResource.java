@@ -54,7 +54,8 @@ public final class FpgaResource {
     // A clock constraint is valid only for the board oscillator. Mapping a
     // clock-like top port to a switch would create a physically unreliable
     // design even though the direction and width appear compatible.
-    if (port.getDirection() == Direction.INPUT && isClockPort(port) && !"clk".equals(id)) {
+    if (port.getDirection() == Direction.INPUT && isClockPort(port)
+        && !"clk".equals(id) && !"clk_50M".equals(id)) {
       return false;
     }
     if (port.getDirection() == Direction.INPUT) {
@@ -96,8 +97,12 @@ public final class FpgaResource {
                 || LoongSimBoardCatalog.displaySegment(otherId) < 0);
       }
       String raw = display ? otherId : id;
+      String displayId = display ? id : otherId;
+      int position = LoongSimBoardCatalog.displayPosition(displayId);
+      String remoteDpy = "dpy" + position;
       return raw.equals("num_a_g") || raw.startsWith("num_a_g[")
-          || raw.equals("num_csn") || raw.startsWith("num_csn[");
+          || raw.equals("num_csn") || raw.startsWith("num_csn[")
+          || raw.equals(remoteDpy) || raw.startsWith(remoteDpy + "[");
     }
     boolean thisAggregate = id.indexOf('[') < 0;
     boolean otherAggregate = otherId.indexOf('[') < 0;
