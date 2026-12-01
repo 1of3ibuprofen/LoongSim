@@ -1,10 +1,13 @@
 # 开始使用 LoongSim
 
+> 需要更完整的元件说明、仿真技巧、远程 FPGA 平台与排错指南，请阅读 [详细使用手册](user-manual.md)。
+
 ## 安装与启动
 
 1. 打开 [GitHub Releases](https://github.com/xuan-xuan7/LoongSim/releases)，选择需要的版本。
-2. Windows 用户下载名称以 `setup-unsigned.exe` 结尾的 EXE 安装向导，双击安装。
-3. 安装完成后，从桌面或开始菜单启动 LoongSim。Windows 安装包内置 Java，无需单独安装。
+2. **Windows 用户**下载名称以 `setup-unsigned.exe` 结尾的 EXE 安装向导（`master` 版用于本地龙芯 A7 实验箱，`remote-fpga` 版额外支持远程 FPGA 实验平台），双击安装。
+3. **Loongnix 20 用户**下载 `.deb` 离线安装包后执行 `sudo dpkg -i ./loongsim_1.2.0.loongnix20.1_loongarch64.deb`。
+4. 安装完成后，从桌面或开始菜单启动 LoongSim。安装包已内置 Java 运行时和 FPGA 工具链，无需单独配置。
 
 项目统一基于 `master` 开发和发布，当前版本 1.2.0 支持 Windows 10/11 x64，包含电路编辑、仿真及 FPGA 全流程。
 升级前保存自己的 `.circ` 电路文件，并关闭旧版程序。各版本的升级条件和签名情况见[版本记录](changelog/README.md)。

@@ -2,7 +2,8 @@
 
 | 我想了解 | 文档入口 |
 |---|---|
-| 安装、启动和使用 FPGA 功能 | [开始使用](getting-started.md) |
+| 完整功能操作、实验箱与远程平台指南 | [详细使用手册](user-manual.md) |
+| 快速安装、启动与上板步骤 | [开始使用](getting-started.md) |
 | 每个版本改了什么、安装升级条件 | [版本与更新记录](changelog/README.md) |
 | 还没发布的改动 | [未发布记录](changelog/unreleased.md) |
 | 从源码运行、构建和打包 | [开发文档](development/README.md) |
