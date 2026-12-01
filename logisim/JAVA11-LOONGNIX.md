@@ -1,5 +1,3 @@
-# Java 11 / 旧世界 Loongnix
+# Java 11 / Loongnix
 
-历史说明已迁移至 [docs/archive/java11-loongnix.md](../docs/archive/java11-loongnix.md)。
-
-当前源码运行方式见[开发文档](../docs/development/README.md)。
+历史说明与当前源码运行方式已整合至 [开发、架构与打包指南](../docs/developer-guide.md)。

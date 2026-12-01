@@ -3,7 +3,7 @@
 面向教学的数字电路设计、仿真与 FPGA 实验平台。
 在同一个软件中完成画电路、逻辑仿真、可视化端口映射、生成位流和上板运行，支持**龙芯 A7 实验箱**与**远程 FPGA 实验平台**。
 
-**[下载安装包 (Releases)](https://github.com/xuan-xuan7/LoongSim/releases/latest)** · [详细使用手册](docs/user-manual.md) · [快速开始](docs/getting-started.md) · [文档中心](docs/README.md)
+**[下载安装包 (Releases)](https://github.com/xuan-xuan7/LoongSim/releases/latest)** · [详细使用手册](docs/user-manual.md) · [完整更新日志](docs/changelog.md) · [文档中心](docs/README.md)
 
 ## 主要功能
 
@@ -21,13 +21,13 @@
   - `remote-fpga` 分支包：在本地 A7 基础上增加**远程 FPGA 实验平台**支持与可视化映射。
 - **Loongnix 20 (LoongArch64)**：离线 `.deb` 安装包，内置 JRE、FPGA 工具链与下载器 `udev` 规则。
 
-安装与下载器配置见 [详细使用手册](docs/user-manual.md) 或 [快速开始](docs/getting-started.md)。
+安装与下载器配置见 [详细使用手册](docs/user-manual.md)。
 
 ## 文档
 
 - [详细使用手册](docs/user-manual.md)：从安装、电路仿真到 A7 / 远程 FPGA 上板的完整指南。
-- [版本与更新记录](docs/changelog/README.md)：每个版本的详细改动、升级说明与验证范围。
-- [开发文档](docs/development/README.md)：源码运行、构建、打包与技术资料。
+- [完整版本更新日志](docs/changelog.md)：自项目建立至今每个版本的详细改动、提交记录与验证范围。
+- [开发、架构与打包指南](docs/developer-guide.md)：源码运行、FPGA 后端架构、工具链打包与自动化测试。
 
 ## 开源说明
 
