@@ -85,7 +85,8 @@ final class FpgaDisplayMapping {
         physicalMappings.put(physical, board);
         String logical = reference(target.getBaseName(), target.getLowBit() + bit);
         if (target.getDirection() == FpgaResource.Direction.INPUT) {
-          assignments.add("  assign " + logical + " = " + physical + ";");
+          assignments.add("  assign " + logical + " = "
+              + (LoongSimBoardCatalog.isActiveLowInput(board) ? "~" : "") + physical + ";");
           if (board.equals("clk")) clock = physical;
         } else {
           assignments.add("  assign " + physical + " = "

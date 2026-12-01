@@ -183,4 +183,49 @@ public class FpgaTargetPlatformTest {
     assertFalse(verilog.contains("num_csn"));
     assertFalse(verilog.contains("loongsim_display_clock"));
   }
+
+  @Test public void activeLowA7InputsAreInvertedAndRemoteMappingMatchesPanelOrder() throws Exception {
+    assertTrue(LoongSimBoardCatalog.isActiveLowInput("resetn"));
+    assertTrue(LoongSimBoardCatalog.isActiveLowInput("btn_step"));
+    assertTrue(LoongSimBoardCatalog.isActiveLowInput("btn_step[0]"));
+    assertTrue(LoongSimBoardCatalog.isActiveLowInput("btn_step[1]"));
+    assertFalse(LoongSimBoardCatalog.isActiveLowInput("reset_btn"));
+    assertFalse(LoongSimBoardCatalog.isActiveLowInput("touch_btn[0]"));
+    assertFalse(LoongSimBoardCatalog.isActiveLowInput("switch[0]"));
+    assertFalse(LoongSimBoardCatalog.isActiveLowInput("clk"));
+
+    Path a7Project = temporary.newFolder("a7-adapter").toPath();
+    Files.createDirectories(a7Project.resolve("verilog"));
+    FpgaPort rstPort = new FpgaPort("rst_in", FpgaResource.Direction.INPUT, 1);
+    FpgaPort btnPort = new FpgaPort("btns_in", FpgaResource.Direction.INPUT, 2);
+    Map<String, String> a7Mappings = new LinkedHashMap<>();
+    a7Mappings.put("rst_in", "resetn");
+    a7Mappings.put("btns_in[0]", "btn_step[0]");
+    a7Mappings.put("btns_in[1]", "switch[0]");
+    FpgaBoardAdapter.write(a7Project, "a7_top", "a7_circuit", List.of(rstPort, btnPort), a7Mappings);
+    String a7Adapter = Files.readString(a7Project.resolve("verilog/loongsim-board-interface.v"),
+        StandardCharsets.UTF_8);
+    assertTrue(a7Adapter.contains("assign s_board_value_rst_in = ~rst_in;"));
+    assertTrue(a7Adapter.contains("assign s_board_value_btns_in = btns_in ^ 2'h1;"));
+    assertTrue(a7Adapter.contains(".rst_in(s_board_value_rst_in)"));
+    assertTrue(a7Adapter.contains(".btns_in(s_board_value_btns_in)"));
+
+    Path remoteProject = temporary.newFolder("remote-adapter").toPath();
+    Files.createDirectories(remoteProject.resolve("verilog"));
+    Map<String, String> remoteMappings = new LinkedHashMap<>();
+    remoteMappings.put("rst_in", "reset_btn");
+    remoteMappings.put("btns_in[0]", "touch_btn[0]");
+    remoteMappings.put("btns_in[1]", "touch_btn[1]");
+    FpgaBoardAdapter.write(remoteProject, "remote_top", "remote_circuit", List.of(rstPort, btnPort), remoteMappings);
+    String remoteAdapter = Files.readString(remoteProject.resolve("verilog/loongsim-board-interface.v"),
+        StandardCharsets.UTF_8);
+    assertFalse(remoteAdapter.contains("s_board_value_rst_in"));
+    assertFalse(remoteAdapter.contains("s_board_value_btns_in"));
+
+    List<String> mappingIds = LoongSimBoardCatalog.mappingResources(FpgaTargetPlatform.REMOTE_PLATFORM)
+        .stream().map(FpgaResource::getId).collect(Collectors.toList());
+    assertTrue(mappingIds.indexOf("dip_sw[31]") < mappingIds.indexOf("dip_sw[0]"));
+    assertTrue(mappingIds.indexOf("touch_btn[3]") < mappingIds.indexOf("touch_btn[0]"));
+    assertTrue(mappingIds.indexOf("leds[15]") < mappingIds.indexOf("leds[0]"));
+  }
 }

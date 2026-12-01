@@ -411,10 +411,12 @@ public final class LoongSimFpgaFlow {
         StandardCharsets.UTF_8);
     report(sink, "端口映射已确认，已生成: " + projectDirectory.resolve("constraints.xdc"));
     for (Map.Entry<String, String> entry : mappings.entrySet()) {
+      String display = targets.stream().filter(port -> port.getName().equals(entry.getKey()))
+          .map(FpgaPort::getDisplayName).findFirst().orElse(entry.getKey());
       if (LoongSimBoardCatalog.isActiveLowLed(entry.getValue())) {
-        String display = targets.stream().filter(port -> port.getName().equals(entry.getKey()))
-            .map(FpgaPort::getDisplayName).findFirst().orElse(entry.getKey());
         report(sink, "已适配 LED 低电平点亮: " + display + "（电路 1 = 灯亮）");
+      } else if (LoongSimBoardCatalog.isActiveLowInput(entry.getValue())) {
+        report(sink, "已适配按键/复位低电平有效: " + display + "（电路 1 = 按下）");
       }
     }
   }

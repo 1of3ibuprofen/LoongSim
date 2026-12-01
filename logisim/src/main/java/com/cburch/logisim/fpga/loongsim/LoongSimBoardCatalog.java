@@ -157,6 +157,11 @@ public final class LoongSimBoardCatalog {
     return resourceId != null && (resourceId.equals("led") || resourceId.matches("led\\[\\d+\\]"));
   }
 
+  public static boolean isActiveLowInput(String resourceId) {
+    return resourceId != null
+        && (resourceId.equals("resetn") || resourceId.equals("btn_step") || resourceId.matches("btn_step\\[\\d+\\]"));
+  }
+
   public static boolean isKeypadKey(String resourceId) {
     return resourceId != null && resourceId.matches("keypad\\[(?:[0-9]|1[0-5])\\]");
   }
@@ -234,7 +239,8 @@ public final class LoongSimBoardCatalog {
           String id = resource.getId();
           int bracket = id.indexOf('[');
           if (bracket < 0) return 0;
-          return Integer.parseInt(id.substring(bracket + 1, id.indexOf(']', bracket)));
+          int bit = Integer.parseInt(id.substring(bracket + 1, id.indexOf(']', bracket)));
+          return -bit;
         }));
     return Collections.unmodifiableList(visible);
   }
