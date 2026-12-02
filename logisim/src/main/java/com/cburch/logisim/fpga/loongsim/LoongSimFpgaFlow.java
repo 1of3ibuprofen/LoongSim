@@ -124,6 +124,13 @@ public final class LoongSimFpgaFlow {
   public ExportResult generateVerilog(Project project, Circuit circuit, Path outputDirectory,
       Consumer<String> sink)
       throws IOException {
+    return generateVerilog(project, circuit, outputDirectory, FpgaTargetPlatform.LOONGSON_BOX, sink);
+  }
+
+  public ExportResult generateVerilog(Project project, Circuit circuit, Path outputDirectory,
+      FpgaTargetPlatform platform, Consumer<String> sink)
+      throws IOException {
+    platform = platform == null ? FpgaTargetPlatform.LOONGSON_BOX : platform;
     if (project == null || circuit == null) {
       throw new IOException("当前没有可导出的电路，请先打开一个电路工程");
     }
@@ -138,21 +145,21 @@ public final class LoongSimFpgaFlow {
       throw new IOException("以下组件或配置尚不支持当前 A7 FPGA 实现流程：\n"
           + String.join("\n", unsupported));
     }
-    Path boardXdc = findBoardXdc();
+    Path boardXdc = findBoardXdc(platform);
     if (boardXdc == null) {
-      throw new IOException("未找到 A7 板卡 XDC 模板，不能生成可实现的 FPGA 工程");
+      throw new IOException("未找到板卡 XDC 模板（" + platform.xdcRelativePath() + "），不能生成可实现的 FPGA 工程");
     }
     Path projectDirectory = outputDirectory.toAbsolutePath().normalize();
     clearGeneratedOutputs(projectDirectory);
     Files.createDirectories(projectDirectory.resolve("verilog"));
 
     report(sink, "开始导出电路: " + circuit.getName());
-    FpgaPortLabels displayLabels = new FpgaPortLabels(circuit);
     FPGAReport reporter = new FPGAReport(sink == null ? message -> {} : sink);
     // Keep labels optional in the editor. The original Logisim annotation
     // algorithm supplies stable HDL names only for components that need one.
     circuit.ClearAnnotationLevel();
     circuit.Annotate(false, reporter, false);
+    FpgaPortLabels displayLabels = new FpgaPortLabels(circuit);
     // Refresh the same netlist used by Logisim's original HDL export path.
     circuit.getNetList().clear();
     ArrayList<String> sheetNames = new ArrayList<>();
@@ -214,8 +221,8 @@ public final class LoongSimFpgaFlow {
     if (hasClockWrapper) {
       topModule = circuitName + CLOCK_TOP_SUFFIX;
       topVerilog = projectDirectory.resolve("verilog").resolve(topModule + ".v");
-      writeClockSupportSources(projectDirectory, project, reporter);
-      writeClockWrapper(topVerilog, topModule, circuitName, circuitPorts, circuit, project);
+      writeClockSupportSources(projectDirectory, project, platform.clockHz(), reporter);
+      writeClockWrapper(topVerilog, topModule, circuitName, circuitPorts, circuit, project, platform.clockHz());
       projectSources = new ArrayList<>(findVerilogFiles(projectDirectory));
     }
     // The circuit/clock modules retain their original logical values. A distinct
@@ -241,12 +248,12 @@ public final class LoongSimFpgaFlow {
     if (ports.isEmpty()) {
       throw new IOException("顶层 Verilog 没有可映射端口: " + topModule);
     }
-    writeProjectFiles(projectDirectory, topModule, projectSources, false);
+    writeProjectFiles(projectDirectory, topModule, projectSources, false, platform);
     writePortLabels(projectDirectory.resolve("port-labels.json"), ports);
     report(sink, "已生成板卡模板: " + boardTemplate);
     report(sink, "已识别顶层端口: " + ports.stream().map(FpgaPort::getDisplayName)
         .collect(Collectors.joining(", ")));
-    writePendingReadme(projectDirectory, circuitName, topModule, hasClockWrapper);
+    writePendingReadme(projectDirectory, circuitName, topModule, hasClockWrapper, platform);
     report(sink, "请完成 FPGA 端口映射后再生成专属 XDC");
     report(sink, "Verilog 工程已生成: " + projectDirectory);
     return new ExportResult(projectDirectory, topModule, ports);
@@ -313,6 +320,12 @@ public final class LoongSimFpgaFlow {
   /** Validate a confirmed mapping and create the XDC used by later implementation stages. */
   public void completeMapping(Path projectDirectory, String topModule, List<FpgaPort> ports,
       Map<String, String> mappings, Consumer<String> sink) throws IOException {
+    completeMapping(projectDirectory, topModule, ports, mappings, FpgaTargetPlatform.LOONGSON_BOX, sink);
+  }
+
+  public void completeMapping(Path projectDirectory, String topModule, List<FpgaPort> ports,
+      Map<String, String> mappings, FpgaTargetPlatform platform, Consumer<String> sink) throws IOException {
+    platform = platform == null ? FpgaTargetPlatform.LOONGSON_BOX : platform;
     if (projectDirectory == null || topModule == null || ports == null || mappings == null) {
       throw new IOException("端口映射数据不完整");
     }
@@ -320,7 +333,7 @@ public final class LoongSimFpgaFlow {
       throw new IOException("找不到 Verilog 源文件目录，请先重新生成工程");
     }
     Map<String, FpgaResource> resources = new LinkedHashMap<>();
-    for (FpgaResource resource : LoongSimBoardCatalog.resources()) {
+    for (FpgaResource resource : LoongSimBoardCatalog.resources(platform)) {
       resources.put(resource.getId(), resource);
     }
     Set<String> usedResources = new HashSet<>();
@@ -357,7 +370,7 @@ public final class LoongSimFpgaFlow {
       throw new IOException("顶层 Verilog 已变化，请重新生成工程后再映射");
     }
     FpgaBoardAdapter.MappingResult physical = FpgaBoardAdapter.applyMapping(
-        projectDirectory, topModule, generatedPorts, mappings, targets);
+        projectDirectory, topModule, generatedPorts, mappings, targets, platform);
     Set<String> physicalNames = physical.ports.stream().map(FpgaPort::getName)
         .collect(Collectors.toCollection(LinkedHashSet::new));
     FpgaBuildArtifacts.clearSynthesis(projectDirectory);
@@ -373,19 +386,21 @@ public final class LoongSimFpgaFlow {
     validateMappedIoConstraints(constraints, FpgaPortMapping.targets(physical.ports, physical.mappings));
     Set<String> boardResources = resources.keySet();
     writeMappingJson(projectDirectory.resolve("mapping.json"), topModule, circuitPorts,
-        boardResources, mappings, ports);
+        boardResources, mappings, ports, platform);
     writePortLabels(projectDirectory.resolve("port-labels.json"), ports);
     if (mappings.values().stream().anyMatch(LoongSimBoardCatalog::isDisplay)) {
-      report(sink, "已自动连接数码管选位；多个显示位置由板载时钟轮流刷新。");
+      report(sink, platform.isRemote()
+          ? "已连接直驱数码管（高电平点亮）。"
+          : "已自动连接数码管选位；多个显示位置由板载时钟轮流刷新。");
     }
     if (mappings.values().stream().anyMatch(LoongSimBoardCatalog::isKeypadKey)) {
       report(sink, "已连接矩阵键盘按键；扫描、防抖与行列引脚由 LoongSim 处理（按下为1，松开为0）。");
     }
-    writeProjectFiles(projectDirectory, topModule, findVerilogFiles(projectDirectory), true);
+    writeProjectFiles(projectDirectory, topModule, findVerilogFiles(projectDirectory), true, platform);
     Files.write(projectDirectory.resolve("README.txt"), List.of(
         "LoongSim FPGA 工程",
         "顶层模块: " + topModule,
-        "目标器件: " + LoongSimBoardCatalog.DEVICE,
+        "目标器件: " + LoongSimBoardCatalog.DEVICE_LABEL,
         "board-template.xdc: 这块 FPGA 板卡的完整约束模板。",
         "constraints.xdc: 端口映射确认后生成的本电路约束文件。",
         "mapping.json: 电路端口到板卡资源的映射清单。",
@@ -396,22 +411,24 @@ public final class LoongSimFpgaFlow {
         StandardCharsets.UTF_8);
     report(sink, "端口映射已确认，已生成: " + projectDirectory.resolve("constraints.xdc"));
     for (Map.Entry<String, String> entry : mappings.entrySet()) {
+      String display = targets.stream().filter(port -> port.getName().equals(entry.getKey()))
+          .map(FpgaPort::getDisplayName).findFirst().orElse(entry.getKey());
       if (LoongSimBoardCatalog.isActiveLowLed(entry.getValue())) {
-        String display = targets.stream().filter(port -> port.getName().equals(entry.getKey()))
-            .map(FpgaPort::getDisplayName).findFirst().orElse(entry.getKey());
         report(sink, "已适配 LED 低电平点亮: " + display + "（电路 1 = 灯亮）");
+      } else if (LoongSimBoardCatalog.isActiveLowInput(entry.getValue())) {
+        report(sink, "已适配按键/复位低电平有效: " + display + "（电路 1 = 按下）");
       }
     }
   }
 
   private static void writePendingReadme(Path projectDirectory, String circuitName,
-      String topModule, boolean hasClockWrapper)
+      String topModule, boolean hasClockWrapper, FpgaTargetPlatform platform)
       throws IOException {
     List<String> lines = new ArrayList<>();
     lines.add("LoongSim FPGA 工程");
     lines.add("电路模块: " + circuitName);
     lines.add("实现顶层模块: " + topModule);
-    lines.add("目标器件: " + LoongSimBoardCatalog.DEVICE);
+    lines.add("目标器件: " + LoongSimBoardCatalog.DEVICE_LABEL);
     lines.add("top-module.txt: 后续综合和布局布线使用的顶层模块名。");
     lines.add("sources.list: 后续工具需要读取的全部 Verilog 源文件。");
     lines.add("board-template.xdc: 这块 FPGA 板卡的完整约束模板。");
@@ -419,7 +436,7 @@ public final class LoongSimFpgaFlow {
     lines.add("mapping.json 会记录电路端口到板卡资源的映射。");
     if (hasClockWrapper) {
       lines.add("检测到 Logisim Clock，已生成 LoongSim 时钟分频器和顶层封装。");
-      lines.add("请将顶层 FPGA_GlobalClock 映射到板卡专用 clk 资源。");
+      lines.add("请将顶层 FPGA_GlobalClock 映射到板卡专用 " + platform.clockResourceId() + " 资源。");
     } else {
       lines.add("电路没有额外时钟封装；外层板卡接口在映射后处理 LED 的有效电平。");
     }
@@ -432,9 +449,9 @@ public final class LoongSimFpgaFlow {
     return Files.isRegularFile(candidate) ? candidate : null;
   }
 
-  private Path findBoardXdc() {
+  private Path findBoardXdc(FpgaTargetPlatform platform) {
     for (Path root : roots()) {
-      Path candidate = root.resolve("fpga/boards/loongson-a7/" + BOARD_XDC).normalize();
+      Path candidate = root.resolve(platform.xdcRelativePath()).normalize();
       if (Files.isRegularFile(candidate)) return candidate;
     }
     return null;
@@ -580,19 +597,19 @@ public final class LoongSimFpgaFlow {
   }
 
   private static void writeClockSupportSources(Path projectDirectory, Project project,
-      FPGAReport reporter) throws IOException {
+      long boardClockHz, FPGAReport reporter) throws IOException {
     Path output = projectDirectory.resolve("verilog").resolve("loongsim-clock-support.v");
     double tickFrequency = project.getSimulator().getTickFrequency();
     if (tickFrequency <= 0) tickFrequency = 1.0;
-    if (tickFrequency > BOARD_CLOCK_HZ / 4.0) tickFrequency = BOARD_CLOCK_HZ / 4.0;
-    long reload = (long) (BOARD_CLOCK_HZ / tickFrequency);
+    if (tickFrequency > boardClockHz / 4.0) tickFrequency = boardClockHz / 4.0;
+    long reload = (long) (boardClockHz / tickFrequency);
     if (reload < 1) reload = 1;
     if (reload > 0x7fffffffL) reload = 0x7fffffffL;
     int tickBits = Math.max(1, 64 - Long.numberOfLeadingZeros(reload));
 
     List<String> lines = new ArrayList<>();
     lines.add("// LoongSim-generated FPGA clock support");
-    lines.add("// Board clock: " + BOARD_CLOCK_HZ + " Hz; requested tick: "
+    lines.add("// Board clock: " + boardClockHz + " Hz; requested tick: "
         + tickFrequency + " Hz");
     lines.add("module LoongSimTickGenerator #(");
     lines.add("    parameter integer RELOAD_VALUE = " + reload + ",");
@@ -647,7 +664,7 @@ public final class LoongSimFpgaFlow {
   }
 
   private static void writeClockWrapper(Path output, String topModule, String circuitModule,
-      List<FpgaPort> circuitPorts, Circuit circuit, Project project) throws IOException {
+      List<FpgaPort> circuitPorts, Circuit circuit, Project project, long boardClockHz) throws IOException {
     List<String> lines = new ArrayList<>();
     lines.add("// LoongSim-generated FPGA top-level clock wrapper");
     List<String> portNames = new ArrayList<>();
@@ -667,8 +684,8 @@ public final class LoongSimFpgaFlow {
     if (requiresGlobalClock) {
       lines.add("  assign s_FPGA_Tick = 1'b1;");
     } else {
-      lines.add("  LoongSimTickGenerator #(.RELOAD_VALUE(" + tickReload(project)
-          + "), .COUNTER_BITS(" + tickCounterBits(project) + ")) tick_generator (");
+      lines.add("  LoongSimTickGenerator #(.RELOAD_VALUE(" + tickReload(project, boardClockHz)
+          + "), .COUNTER_BITS(" + tickCounterBits(project, boardClockHz) + ")) tick_generator (");
       lines.add("    .FPGA_GlobalClock(" + FPGA_GLOBAL_CLOCK + "),");
       lines.add("    .FPGATick(s_FPGA_Tick));");
     }
@@ -729,16 +746,16 @@ public final class LoongSimFpgaFlow {
     return direction + " " + range + port.getName();
   }
 
-  private static long tickReload(Project project) {
+  private static long tickReload(Project project, long boardClockHz) {
     double freq = project.getSimulator().getTickFrequency();
     if (freq <= 0) freq = 1.0;
-    if (freq > BOARD_CLOCK_HZ / 4.0) freq = BOARD_CLOCK_HZ / 4.0;
-    long reload = (long) (BOARD_CLOCK_HZ / freq);
+    if (freq > boardClockHz / 4.0) freq = boardClockHz / 4.0;
+    long reload = (long) (boardClockHz / freq);
     return Math.max(1, Math.min(0x7fffffffL, reload));
   }
 
-  private static int tickCounterBits(Project project) {
-    return Math.max(1, 64 - Long.numberOfLeadingZeros(tickReload(project)));
+  private static int tickCounterBits(Project project, long boardClockHz) {
+    return Math.max(1, 64 - Long.numberOfLeadingZeros(tickReload(project, boardClockHz)));
   }
 
   private static Set<String> readBoardResources(Path template) throws IOException {
@@ -964,7 +981,7 @@ public final class LoongSimFpgaFlow {
   }
 
   private static void writeProjectFiles(Path projectDirectory, String topModule,
-      List<Path> verilogFiles, boolean mapped) throws IOException {
+      List<Path> verilogFiles, boolean mapped, FpgaTargetPlatform platform) throws IOException {
     Files.writeString(projectDirectory.resolve("top-module.txt"), topModule + "\n",
         StandardCharsets.UTF_8);
     List<String> sourceList = new ArrayList<>();
@@ -975,7 +992,7 @@ public final class LoongSimFpgaFlow {
     List<String> manifest = new ArrayList<>();
     manifest.add("{");
     manifest.add("  \"format\": 1,");
-    manifest.add("  \"board\": \"" + LoongSimBoardCatalog.BOARD_ID + "\",");
+    manifest.add("  \"board\": \"" + platform.boardId() + "\",");
     manifest.add("  \"device\": \"" + LoongSimBoardCatalog.DEVICE + "\",");
     manifest.add("  \"topModule\": \"" + jsonEscape(topModule) + "\",");
     manifest.add("  \"sources\": \"sources.list\",");
@@ -988,10 +1005,11 @@ public final class LoongSimFpgaFlow {
   }
 
   private static void writeMappingJson(Path output, String topModule, Set<String> circuitPorts,
-      Set<String> boardResources, Map<String, String> mappings, List<FpgaPort> ports) throws IOException {
+      Set<String> boardResources, Map<String, String> mappings, List<FpgaPort> ports,
+      FpgaTargetPlatform platform) throws IOException {
     List<String> lines = new ArrayList<>();
     lines.add("{");
-    lines.add("  \"board\": \"loongson-a7-fbg676-1\",");
+    lines.add("  \"board\": \"" + platform.boardId() + "\",");
     lines.add("  \"device\": \"" + LoongSimBoardCatalog.DEVICE + "\",");
     lines.add("  \"topModule\": \"" + jsonEscape(topModule) + "\",");
     lines.add("  \"portLabelFile\": \"port-labels.json\",");
@@ -1012,7 +1030,7 @@ public final class LoongSimFpgaFlow {
     lines.add("  },");
     lines.add("  \"boardResourceLabels\": {");
     Map<String, String> labels = new LinkedHashMap<>();
-    for (FpgaResource resource : LoongSimBoardCatalog.resources()) labels.put(resource.getId(), resource.getLabel());
+    for (FpgaResource resource : LoongSimBoardCatalog.resources(platform)) labels.put(resource.getId(), resource.getLabel());
     index = 0;
     for (Map.Entry<String, String> entry : mappings.entrySet()) {
       lines.add("    \"" + jsonEscape(entry.getKey()) + "\": \""

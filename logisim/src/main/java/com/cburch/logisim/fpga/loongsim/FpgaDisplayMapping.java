@@ -24,11 +24,19 @@ final class FpgaDisplayMapping {
   private final Map<Integer, String[]> patterns = new java.util.TreeMap<>();
   private final Map<Integer, String> hexValues = new java.util.TreeMap<>();
   private final Set<String> names = new HashSet<>();
+  private final FpgaTargetPlatform platform;
+  private final Map<Integer, String> directDisplays = new java.util.TreeMap<>();
   private String segments, selects, clock;
   private String keypadColumns, keypadRows, keypadValues;
 
   FpgaDisplayMapping(List<FpgaPort> logicalPorts, List<FpgaPort> targets,
       Map<String, String> mappings) throws IOException {
+    this(logicalPorts, targets, mappings, FpgaTargetPlatform.LOONGSON_BOX);
+  }
+
+  FpgaDisplayMapping(List<FpgaPort> logicalPorts, List<FpgaPort> targets,
+      Map<String, String> mappings, FpgaTargetPlatform platform) throws IOException {
+    this.platform = platform == null ? FpgaTargetPlatform.LOONGSON_BOX : platform;
     this.logicalPorts = logicalPorts;
     for (FpgaPort port : logicalPorts) {
       names.add(port.getName());
@@ -77,7 +85,8 @@ final class FpgaDisplayMapping {
         physicalMappings.put(physical, board);
         String logical = reference(target.getBaseName(), target.getLowBit() + bit);
         if (target.getDirection() == FpgaResource.Direction.INPUT) {
-          assignments.add("  assign " + logical + " = " + physical + ";");
+          assignments.add("  assign " + logical + " = "
+              + (LoongSimBoardCatalog.isActiveLowInput(board) ? "~" : "") + physical + ";");
           if (board.equals("clk")) clock = physical;
         } else {
           assignments.add("  assign " + physical + " = "
@@ -85,12 +94,22 @@ final class FpgaDisplayMapping {
         }
       }
     }
-    if (!patterns.isEmpty() || !hexValues.isEmpty()) {
-      segments = addPhysical("loongsim_display_segments", FpgaResource.Direction.OUTPUT, 7, "num_a_g");
-      selects = addPhysical("loongsim_display_select", FpgaResource.Direction.OUTPUT, 8, "num_csn");
-    }
-    if (clock == null) {
-      clock = addPhysical("loongsim_display_clock", FpgaResource.Direction.INPUT, 1, "clk");
+    if (this.platform.isRemote()) {
+      java.util.Set<Integer> positions = new java.util.TreeSet<>();
+      positions.addAll(patterns.keySet());
+      positions.addAll(hexValues.keySet());
+      for (int position : positions) {
+        directDisplays.put(position,
+            addPhysical("loongsim_display_dpy" + position, FpgaResource.Direction.OUTPUT, 8, "dpy" + position));
+      }
+    } else {
+      if (!patterns.isEmpty() || !hexValues.isEmpty()) {
+        segments = addPhysical("loongsim_display_segments", FpgaResource.Direction.OUTPUT, 7, "num_a_g");
+        selects = addPhysical("loongsim_display_select", FpgaResource.Direction.OUTPUT, 8, "num_csn");
+      }
+      if (clock == null) {
+        clock = addPhysical("loongsim_display_clock", FpgaResource.Direction.INPUT, 1, "clk");
+      }
     }
   }
 
@@ -143,16 +162,24 @@ final class FpgaDisplayMapping {
     }
     lines.add("  );");
     Map<Integer, String> displayPatterns = new java.util.TreeMap<>();
-    patterns.forEach((position, bits) -> displayPatterns.put(position, "{" + String.join(", ", bits) + "}"));
+    patterns.forEach((position, bits) -> displayPatterns.put(position,
+        platform.isRemote()
+            ? "{" + String.join(", ", bits[6], bits[5], bits[0], bits[1], bits[4], bits[3], bits[2]) + "}"
+            : "{" + String.join(", ", bits) + "}"));
     if (!hexValues.isEmpty()) {
-      // The board orders its segment bits from A (MSB) to G (LSB).
+      // A7 orders bits as a..g (6..0); remote dpy0/dpy1 order bit7..1 as g,f,a,b,e,d,c (with bit0=dp).
       String decoder = unique("loongsim_decode_hex");
       lines.add("  function [6:0] " + decoder + ";");
       lines.add("    input [3:0] digit;");
       lines.add("    begin");
       lines.add("      case (digit)");
       for (int value = 0; value < 16; value++) {
-        int pattern = Integer.reverse(HexDigit.getSegmentPattern(value)) >>> (Integer.SIZE - 7);
+        int a7 = Integer.reverse(HexDigit.getSegmentPattern(value)) >>> (Integer.SIZE - 7);
+        int pattern = platform.isRemote()
+            ? ((a7 & 1) << 6) | (((a7 >> 1) & 1) << 5) | (((a7 >> 6) & 1) << 4)
+                | (((a7 >> 5) & 1) << 3) | (((a7 >> 2) & 1) << 2)
+                | (((a7 >> 3) & 1) << 1) | ((a7 >> 4) & 1)
+            : a7;
         lines.add("        4'h" + Integer.toHexString(value) + ": " + decoder
             + " = 7'h" + Integer.toHexString(pattern) + ";");
       }
@@ -162,7 +189,11 @@ final class FpgaDisplayMapping {
       lines.add("  endfunction");
       hexValues.forEach((position, input) -> displayPatterns.put(position, decoder + "(" + input + ")"));
     }
-    if (segments != null) {
+    if (platform.isRemote()) {
+      for (Map.Entry<Integer, String> entry : directDisplays.entrySet()) {
+        lines.add("  assign " + entry.getValue() + " = {" + displayPatterns.get(entry.getKey()) + ", 1'b0};");
+      }
+    } else if (segments != null) {
       String divider = unique("loongsim_scan_divider");
       String index = unique("loongsim_scan_index");
       lines.add("  reg [15:0] " + divider + " = 16'd0;");

@@ -103,6 +103,32 @@ public class FpgaPortLabelsTest {
     });
   }
 
+  @Test public void unlabeledPinsUseAnnotatedLabelsOnFirstExport() throws Exception {
+    String circuit = "<circuit name=\"main\">"
+        + "<comp lib=\"0\" name=\"Pin\" loc=\"(100,100)\"/>"
+        + "<comp lib=\"0\" name=\"Pin\" loc=\"(200,100)\">"
+        + "<a name=\"output\" val=\"true\"/><a name=\"facing\" val=\"west\"/></comp>"
+        + "<comp lib=\"1\" name=\"Button\" loc=\"(100,160)\"/>"
+        + "<comp lib=\"1\" name=\"LED\" loc=\"(200,160)\"/>"
+        + "<comp lib=\"0\" name=\"Pin\" loc=\"(100,220)\"><a name=\"width\" val=\"4\"/></comp>"
+        + "<comp lib=\"0\" name=\"Pin\" loc=\"(200,220)\">"
+        + "<a name=\"output\" val=\"true\"/><a name=\"facing\" val=\"west\"/>"
+        + "<a name=\"width\" val=\"4\"/></comp>"
+        + "<wire from=\"(100,100)\" to=\"(200,100)\"/>"
+        + "<wire from=\"(100,160)\" to=\"(200,160)\"/>"
+        + "<wire from=\"(100,220)\" to=\"(200,220)\"/>"
+        + "</circuit>";
+    withExport(circuit, (flow, exported, logs) -> {
+      Set<String> names = exported.getPorts().stream()
+          .map(FpgaPort::getDisplayName)
+          .collect(Collectors.toSet());
+      assertTrue(names.stream().noneMatch(name -> name.contains("（")));
+      assertTrue(names.contains("Input_1"));
+      assertTrue(names.contains("Button_1"));
+      assertTrue(names.contains("Output_bus_1"));
+    });
+  }
+
   private void withExport(String circuits, Check check) throws Exception {
     String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><project source=\"3.3.6\" version=\"1.0\">"
         + "<lib desc=\"#Wiring\" name=\"0\"/><lib desc=\"#I/O\" name=\"1\"/><main name=\"main\"/>"

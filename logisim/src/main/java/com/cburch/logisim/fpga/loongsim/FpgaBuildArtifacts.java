@@ -14,10 +14,19 @@ import java.util.Properties;
 
 /** Keep successful outputs tied to the exact exported sources and constraints. */
 final class FpgaBuildArtifacts {
+  static final String DEFAULT_BITSTREAM = "design.bit";
+
   private FpgaBuildArtifacts() {}
 
   static void clearImplementation(Path directory) throws IOException {
-    for (String name : List.of("implementation.properties", "design.bit", "design.frames", "design.fasm",
+    Path stamp = directory.resolve("implementation.properties");
+    if (Files.isRegularFile(stamp)) {
+      Properties state = new Properties();
+      try (InputStream stream = Files.newInputStream(stamp)) { state.load(stream); }
+      String bitstream = state.getProperty("bitstream", DEFAULT_BITSTREAM);
+      if (isSimpleFileName(bitstream)) Files.deleteIfExists(directory.resolve(bitstream));
+    }
+    for (String name : List.of("implementation.properties", DEFAULT_BITSTREAM, "design.frames", "design.fasm",
         "routed.json", "timing.json", "implementation.xdc")) Files.deleteIfExists(directory.resolve(name));
   }
 
@@ -28,12 +37,17 @@ final class FpgaBuildArtifacts {
   }
 
   static void recordSynthesis(Path directory) throws IOException {
-    record(directory, "synthesis.properties", "yosys-netlist.json");
+    record(directory, "synthesis.properties", "yosys-netlist.json", null);
   }
 
   static void recordImplementation(Path directory) throws IOException {
+    recordImplementation(directory, DEFAULT_BITSTREAM);
+  }
+
+  static void recordImplementation(Path directory, String bitstreamName) throws IOException {
+    String bitFile = isSimpleFileName(bitstreamName) ? bitstreamName : DEFAULT_BITSTREAM;
     verifySynthesis(directory);
-    record(directory, "implementation.properties", "design.bit");
+    record(directory, "implementation.properties", bitFile, bitFile);
   }
 
   static void verifySynthesis(Path directory) throws IOException {
@@ -41,17 +55,36 @@ final class FpgaBuildArtifacts {
   }
 
   static void verifyImplementation(Path directory) throws IOException {
-    verifySynthesis(directory);
-    verify(directory, "implementation.properties", "design.bit");
+    verifiedBitstream(directory);
   }
 
-  private static void record(Path directory, String stamp, String artifact) throws IOException {
+  static Path verifiedBitstream(Path directory) throws IOException {
+    verifySynthesis(directory);
+    Path stamp = directory.resolve("implementation.properties");
+    requireOutput(stamp);
+    Properties state = new Properties();
+    try (InputStream stream = Files.newInputStream(stamp)) { state.load(stream); }
+    String bitstream = state.getProperty("bitstream", DEFAULT_BITSTREAM);
+    if (!isSimpleFileName(bitstream)) {
+      throw new IOException("位流记录无效，请重新综合并生成位流");
+    }
+    verify(directory, "implementation.properties", bitstream);
+    return directory.resolve(bitstream);
+  }
+
+  private static boolean isSimpleFileName(String name) {
+    return name != null && !name.isBlank() && !name.contains("/") && !name.contains("\\");
+  }
+
+  private static void record(Path directory, String stamp, String artifact, String bitstreamName)
+      throws IOException {
     Path output = directory.resolve(artifact);
     requireOutput(output);
     Properties state = new Properties();
     state.setProperty("device", LoongSimBoardCatalog.DEVICE);
     state.setProperty("inputs", inputDigest(directory));
     state.setProperty("output", digest(Files.readAllBytes(output)));
+    if (bitstreamName != null) state.setProperty("bitstream", bitstreamName);
     try (OutputStream stream = Files.newOutputStream(directory.resolve(stamp))) {
       state.store(stream, "LoongSim successful FPGA stage");
     }

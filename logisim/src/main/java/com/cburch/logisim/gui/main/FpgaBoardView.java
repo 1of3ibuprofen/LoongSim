@@ -3,6 +3,7 @@ package com.cburch.logisim.gui.main;
 import com.cburch.logisim.fpga.loongsim.LoongSimBoardCatalog.Area;
 import com.cburch.logisim.fpga.loongsim.LoongSimBoardCatalog;
 import com.cburch.logisim.fpga.loongsim.FpgaResourcePosition;
+import com.cburch.logisim.fpga.loongsim.FpgaTargetPlatform;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -19,14 +20,20 @@ final class FpgaBoardView extends JPanel {
   private static final Color BLUE = new Color(29, 78, 216);
   private static final Color SELECTED = new Color(180, 83, 9);
   private final Image image;
+  private final FpgaTargetPlatform platform;
   private Area highlighted;
   private FpgaResourcePosition resourcePosition;
 
   FpgaBoardView(Image image) {
+    this(image, FpgaTargetPlatform.LOONGSON_BOX);
+  }
+
+  FpgaBoardView(Image image, FpgaTargetPlatform platform) {
     this.image = image;
+    this.platform = platform == null ? FpgaTargetPlatform.LOONGSON_BOX : platform;
     setBackground(Color.WHITE);
     setPreferredSize(new Dimension(780, 350));
-    getAccessibleContext().setAccessibleName("A7 板卡资源位置参考图");
+    getAccessibleContext().setAccessibleName(this.platform.boardTitle() + " 板卡资源位置参考图");
   }
 
   void highlight(Area area) {
@@ -37,7 +44,7 @@ final class FpgaBoardView extends JPanel {
 
   void highlightResource(String resourceId) {
     highlighted = resourceId == null ? null : LoongSimBoardCatalog.areaFor(resourceId);
-    resourcePosition = FpgaResourcePosition.forResource(resourceId);
+    resourcePosition = FpgaResourcePosition.forResource(resourceId, platform);
     repaint();
   }
 
@@ -50,22 +57,22 @@ final class FpgaBoardView extends JPanel {
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
       int legendWidth = 226;
       double scale = Math.min((getWidth() - legendWidth - 16)
-          / (double) LoongSimBoardCatalog.IMAGE_WIDTH,
-          (getHeight() - 8) / (double) LoongSimBoardCatalog.IMAGE_HEIGHT);
+          / (double) platform.boardImageWidth(),
+          (getHeight() - 8) / (double) platform.boardImageHeight());
       scale = Math.max(0.01, scale);
-      int imageWidth = (int) (LoongSimBoardCatalog.IMAGE_WIDTH * scale);
-      int imageHeight = (int) (LoongSimBoardCatalog.IMAGE_HEIGHT * scale);
+      int imageWidth = (int) (platform.boardImageWidth() * scale);
+      int imageHeight = (int) (platform.boardImageHeight() * scale);
       int originX = 4;
       int originY = (getHeight() - imageHeight) / 2;
       if (image != null) {
         g.drawImage(image, originX, originY, imageWidth, imageHeight, this);
-        drawKeypadGuide(g, originX, originY, scale);
-        for (Area area : Area.values()) {
-          if (!area.hasImageLocation()) continue;
-          int x = originX + (int) (area.getX() * scale);
-          int y = originY + (int) (area.getY() * scale);
-          int width = (int) (area.getWidth() * scale);
-          int height = (int) (area.getHeight() * scale);
+        if (!platform.isRemote()) drawKeypadGuide(g, originX, originY, scale);
+        for (Area area : LoongSimBoardCatalog.areas(platform)) {
+          if (!LoongSimBoardCatalog.hasAreaLocation(area, platform)) continue;
+          int x = originX + (int) (LoongSimBoardCatalog.areaX(area, platform) * scale);
+          int y = originY + (int) (LoongSimBoardCatalog.areaY(area, platform) * scale);
+          int width = (int) (LoongSimBoardCatalog.areaWidth(area, platform) * scale);
+          int height = (int) (LoongSimBoardCatalog.areaHeight(area, platform) * scale);
           Color color = area == highlighted ? SELECTED : BLUE;
           if (area == highlighted) {
             g.setColor(new Color(251, 191, 36, 90));
@@ -78,7 +85,8 @@ final class FpgaBoardView extends JPanel {
           g.setStroke(new BasicStroke(area == highlighted ? 3f : 2f));
           g.drawRect(x, y, width, height);
           int badgeX = area == Area.LED ? x + width - 26 : x;
-          badge(g, area.getNumber(), badgeX, Math.max(1, y - (area == Area.KEYPAD ? 25 : 12)), color);
+          badge(g, LoongSimBoardCatalog.areaNumber(area, platform),
+              badgeX, Math.max(1, y - (area == Area.KEYPAD ? 25 : 12)), color);
         }
         if (resourcePosition != null) drawResource(g, originX, originY, scale);
       } else {
@@ -90,16 +98,16 @@ final class FpgaBoardView extends JPanel {
       g.setColor(new Color(15, 23, 42));
       g.drawString("图中编号与资源列表对应", legendX, 24);
       int rowY = 50;
-      for (Area area : Area.values()) {
+      for (Area area : LoongSimBoardCatalog.areas(platform)) {
         Color color = area == highlighted ? SELECTED : BLUE;
         if (area == highlighted) {
           g.setColor(new Color(254, 243, 199));
           g.fillRoundRect(legendX - 4, rowY - 13, legendWidth - 8, 28, 6, 6);
         }
-        badge(g, area.getNumber(), legendX, rowY - 11, color);
+        badge(g, LoongSimBoardCatalog.areaNumber(area, platform), legendX, rowY - 11, color);
         g.setFont(getFont().deriveFont(area == highlighted ? Font.BOLD : Font.PLAIN, 12f));
         g.setColor(area == highlighted ? SELECTED : new Color(30, 41, 59));
-        g.drawString(area.getLabel(), legendX + 30, rowY + 5);
+        g.drawString(LoongSimBoardCatalog.areaLabel(area, platform), legendX + 30, rowY + 5);
         rowY += 32;
       }
       g.setFont(getFont().deriveFont(Font.PLAIN, 11f));

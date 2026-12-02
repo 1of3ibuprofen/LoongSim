@@ -1,29 +1,33 @@
 # LoongSim
 
-面向青少年的数字电路设计、仿真与 FPGA 实验平台。
-在同一个软件中完成画电路、验证逻辑、映射实验箱资源、生成位流和下载到 FPGA。
+面向教学的数字电路设计、仿真与 FPGA 实验平台。
+在同一个软件中完成画电路、逻辑仿真、可视化端口映射、生成位流和上板运行，支持**龙芯 A7 实验箱**与**远程 FPGA 实验平台**。
 
-**[下载 Windows 安装包](https://github.com/xuan-xuan7/LoongSim/releases/latest)** · [开始使用](docs/getting-started.md) · [文档中心](docs/README.md)
+**[下载安装包 (Releases)](https://github.com/xuan-xuan7/LoongSim/releases/latest)** · [详细使用手册](docs/user-manual.md) · [完整更新日志](docs/changelog.md) · [文档中心](docs/README.md)
 
 ## 主要功能
 
-- 中文电路编辑与逻辑仿真，提供适合教学的组件分组和属性设置。
-- 在“FPGA 实现”中依次完成端口映射、生成位流、下载到实验箱。
-- 映射界面显示中文标签与实体资源位置，支持多位端口拆分、数码管及矩阵键盘适配。
-- Windows 安装包内置 Java 和 FPGA 工具，无需分别操作底层工具。
+- **中文电路编辑与仿真**：提供适合教学的组件分组、教学计数器与简化 RAM/ROM，支持中文标签与路径。
+- **双平台 FPGA 实现**：支持**龙芯 A7 实验箱**（100 MHz）与**远程 FPGA 实验平台**（50 MHz），电路内部统一高电平有效语义。
+- **可视化端口映射**：映射界面展示中文标签与板卡实景资源位置，支持多位端口拆分、数码管（段选 / 4 位十六进制自动译码）及矩阵键盘适配。
+- **开箱即用**：Windows 安装包内置 Java、完整开源 FPGA 工具链与 FTDI 驱动；Loongnix 20 `.deb` 包内置精简 JRE 与原生工具链，断网可装。
 
 ## 下载与运行
 
-项目统一基于 `master` 开发和发布。当前版本 1.2.0 支持 Windows 10/11 x64，包含电路编辑、仿真及 FPGA 全流程。
-FPGA 功能针对龙芯 A7 实验箱（XC7A200T / FBG676 / -1）。
-安装后从桌面或开始菜单启动。实验箱下载所需的驱动和厂商固件条件见[使用指南](docs/getting-started.md)。
+当前版本 **1.2.0** 提供以下安装包：
+
+- **Windows 10/11 x64**：
+  - `master` 分支包：针对龙芯 A7 实验箱。
+  - `remote-fpga` 分支包：在本地 A7 基础上增加**远程 FPGA 实验平台**支持与可视化映射。
+- **Loongnix 20 (LoongArch64)**：离线 `.deb` 安装包，内置 JRE、FPGA 工具链与下载器 `udev` 规则。
+
+安装与下载器配置见 [详细使用手册](docs/user-manual.md)。
 
 ## 文档
 
-- [开始使用](docs/getting-started.md)：安装、启动和 FPGA 操作步骤。
-- [版本记录](docs/changelog/README.md)：每个版本的改动、升级说明和验证范围。
-- [开发文档](docs/development/README.md)：源码运行、构建、打包与技术资料。
-- [未发布改动](docs/changelog/unreleased.md)：本地验证完成、尚未进入正式安装包的更新。
+- [详细使用手册](docs/user-manual.md)：从安装、电路仿真到 A7 / 远程 FPGA 上板的完整指南。
+- [完整版本更新日志](docs/changelog.md)：自项目建立至今每个版本的详细改动、提交记录与验证范围。
+- [开发、架构与打包指南](docs/developer-guide.md)：源码运行、FPGA 后端架构、工具链打包与自动化测试。
 
 ## 开源说明
 

@@ -5,6 +5,7 @@ import com.cburch.logisim.circuit.Circuit;
 import com.cburch.logisim.fpga.loongsim.LoongSimFpgaFlow;
 import com.cburch.logisim.fpga.loongsim.FpgaImplementation;
 import com.cburch.logisim.fpga.loongsim.FpgaImplementation.CableSelection;
+import com.cburch.logisim.fpga.loongsim.FpgaTargetPlatform;
 import com.cburch.logisim.fpga.loongsim.FpgaToolchain;
 import com.cburch.logisim.fpga.loongsim.LoongSimBoardCatalog;
 import com.cburch.logisim.proj.Project;
@@ -24,6 +25,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -51,6 +53,12 @@ final class FpgaWorkbench extends JFrame {
   private final JButton generateButton = new JButton("2. 生成位流");
   private final JButton detectButton = new JButton("检测设备");
   private final JButton programButton = new JButton("3. 下载到 FPGA");
+  private final JComboBox<FpgaTargetPlatform> targetSelector =
+      new JComboBox<>(FpgaTargetPlatform.values());
+  private JLabel step3TitleLabel;
+  private JLabel step3DescLabel;
+  private final JLabel boardCardValue = new JLabel();
+  private final JLabel boardCardNote = new JLabel();
   private boolean busy;
   private boolean mappingComplete;
   private boolean synthesisComplete;
@@ -71,6 +79,7 @@ final class FpgaWorkbench extends JFrame {
   };
   private java.nio.file.Path lastProjectDirectory;
   private String lastTopModule;
+  private String lastBitstreamName = "design.bit";
 
   FpgaWorkbench(Window owner) {
     super("LoongSim · FPGA 实现");
@@ -114,12 +123,18 @@ final class FpgaWorkbench extends JFrame {
     title.setForeground(NAVY);
     title.setFont(title.getFont().deriveFont(Font.BOLD, AppPreferences.getScaled(22f)));
     panel.add(title, BorderLayout.WEST);
-    JLabel target = new JLabel("目标器件  " + LoongSimBoardCatalog.DEVICE_LABEL);
-    target.setOpaque(true);
-    target.setForeground(new Color(117, 0, 16));
-    target.setBackground(new Color(255, 235, 238));
-    target.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
-    panel.add(target, BorderLayout.EAST);
+    JPanel targetPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+    targetPanel.setOpaque(true);
+    targetPanel.setBackground(new Color(255, 235, 238));
+    targetPanel.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+    JLabel targetLabel = new JLabel("目标器件");
+    targetLabel.setForeground(new Color(117, 0, 16));
+    targetSelector.setSelectedItem(FpgaTargetPlatform.LOONGSON_BOX);
+    targetSelector.setFocusable(false);
+    targetSelector.addActionListener(event -> applyTargetPlatform(true));
+    targetPanel.add(targetLabel);
+    targetPanel.add(targetSelector);
+    panel.add(targetPanel, BorderLayout.EAST);
     return panel;
   }
 
@@ -136,12 +151,14 @@ final class FpgaWorkbench extends JFrame {
     panel.add(Box.createVerticalStrut(20));
     addStep(panel, "01  端口映射", "为电路的输入和输出端口，<br>指定要映射的实验箱资源");
     addStep(panel, "02  生成位流", "完成综合、布局布线<br>和比特流生成");
-    addStep(panel, "03  下载到 FPGA", "将电路下载到实验箱");
+    JLabel[] step3 = addStep(panel, "03  下载到 FPGA", "将电路下载到实验箱");
+    step3TitleLabel = step3[0];
+    step3DescLabel = step3[1];
     panel.add(Box.createVerticalGlue());
     return panel;
   }
 
-  private void addStep(JPanel panel, String title, String description) {
+  private JLabel[] addStep(JPanel panel, String title, String description) {
     JLabel label = new JLabel(title);
     label.setForeground(new Color(203, 213, 225));
     label.setFont(label.getFont().deriveFont(Font.BOLD, AppPreferences.getScaled(14f)));
@@ -154,6 +171,7 @@ final class FpgaWorkbench extends JFrame {
     detail.setBorder(BorderFactory.createEmptyBorder(0, 4, 18, 4));
     detail.setAlignmentX(LEFT_ALIGNMENT);
     panel.add(detail);
+    return new JLabel[] {label, detail};
   }
 
   private JPanel buildWorkspace() {
@@ -163,7 +181,7 @@ final class FpgaWorkbench extends JFrame {
     JPanel cards = new JPanel(new GridLayout(1, 4, 12, 0));
     cards.setOpaque(false);
     cards.add(card("端口映射", mappingStatus, "连接电路与板卡资源"));
-    cards.add(card("目标开发板", "龙芯 A7", LoongSimBoardCatalog.DEVICE_LABEL));
+    cards.add(card("目标开发板", boardCardValue, boardCardNote));
     cards.add(card("综合", yosysStatus, "生成 Xilinx 综合网表"));
     cards.add(card("位流", implementationStatus, "布局布线与位流生成"));
     panel.add(cards, BorderLayout.NORTH);
@@ -187,13 +205,19 @@ final class FpgaWorkbench extends JFrame {
     buttons.setOpaque(false);
     JButton help = new JButton("流程说明");
     help.addActionListener(event -> javax.swing.JOptionPane.showMessageDialog(this,
-        "1. 端口映射：选择工程目录，设置电路端口与板卡资源的对应关系。\n"
-            + "2. 生成位流：自动完成综合、布局布线和位流生成，无需逐项操作。\n"
-            + "3. 下载到 FPGA：自动识别下载器并检查目标芯片，并把生成的电路下载到实验箱。\n\n"
-            + "可点击“检测设备”确认实验箱已连接。\n"
-            + "端口映射会自动生成引脚约束（XDC），不需要单独编辑。\n"
-            + "修改电路后，需要重新映射端口并生成位流。\n"
-            + "比特流将被下载到FPGA的临时配置区，实验箱断电后清除。",
+        selectedPlatform().isRemote()
+            ? "1. 端口映射：选择工程目录，设置电路端口与远程板卡资源的对应关系。\n"
+                + "2. 生成位流：自动完成综合、布局布线并在工程目录下生成 design.bit。\n\n"
+                + "生成完成后，请直接到工程目录上传 design.bit 至远程 FPGA 实验平台。\n"
+                + "端口映射会自动生成引脚约束（XDC），不需要单独编辑。\n"
+                + "修改电路后，需要重新映射端口并生成位流。"
+            : "1. 端口映射：选择工程目录，设置电路端口与板卡资源的对应关系。\n"
+                + "2. 生成位流：自动完成综合、布局布线和位流生成，无需逐项操作。\n"
+                + "3. 下载到 FPGA：自动识别下载器并检查目标芯片，并把生成的电路下载到实验箱。\n\n"
+                + "可点击“检测设备”确认实验箱已连接。\n"
+                + "端口映射会自动生成引脚约束（XDC），不需要单独编辑。\n"
+                + "修改电路后，需要重新映射端口并生成位流。\n"
+                + "比特流将被下载到FPGA的临时配置区，实验箱断电后清除。",
         "FPGA 实现流程", javax.swing.JOptionPane.INFORMATION_MESSAGE));
     generateButton.setForeground(Color.WHITE);
     generateButton.setBackground(RED);
@@ -214,15 +238,16 @@ final class FpgaWorkbench extends JFrame {
     actions.add(utilities, BorderLayout.WEST);
     actions.add(buttons, BorderLayout.CENTER);
     panel.add(actions, BorderLayout.SOUTH);
+    applyTargetPlatform(false);
     setBusy(false);
     return panel;
   }
 
-  private JPanel card(String caption, String value, String note) {
-    return card(caption, new JLabel(value), note);
+  private JPanel card(String caption, JLabel value, String note) {
+    return card(caption, value, new JLabel(note));
   }
 
-  private JPanel card(String caption, JLabel value, String note) {
+  private JPanel card(String caption, JLabel value, JLabel detail) {
     JPanel panel = new JPanel();
     panel.setBackground(Color.WHITE);
     panel.setBorder(BorderFactory.createCompoundBorder(
@@ -233,7 +258,6 @@ final class FpgaWorkbench extends JFrame {
     label.setForeground(MUTED);
     value.setForeground(NAVY);
     value.setFont(value.getFont().deriveFont(Font.BOLD, AppPreferences.getScaled(17f)));
-    JLabel detail = new JLabel(note);
     detail.setForeground(MUTED);
     panel.add(label);
     panel.add(Box.createVerticalStrut(7));
@@ -244,6 +268,32 @@ final class FpgaWorkbench extends JFrame {
   }
 
   private void configurePorts() {
+    com.cburch.logisim.gui.main.Frame frame =
+        owner instanceof com.cburch.logisim.gui.main.Frame
+            ? (com.cburch.logisim.gui.main.Frame) owner : null;
+    Project project = frame == null ? null : frame.getProject();
+    String resolvedBitName = "design.bit";
+    if (project != null) {
+      java.io.File mainFile = project.getLogisimFile().getLoader().getMainFile();
+      if (mainFile == null || project.isFileDirty()) {
+        String prompt = mainFile == null
+            ? "当前电路尚未保存为 .circ 文件。\n请先保存电路文件，再选择 FPGA 工程目录进行端口映射（生成的位流文件将与该 .circ 文件同名）。"
+            : "当前电路有未保存的修改。\n请先保存 .circ 文件，再进行端口映射。";
+        int choice = javax.swing.JOptionPane.showConfirmDialog(this, prompt, "保存电路文件",
+            javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.INFORMATION_MESSAGE);
+        if (choice != javax.swing.JOptionPane.OK_OPTION) {
+          appendLog("已取消端口映射，请先保存电路文件。");
+          return;
+        }
+        boolean saved = com.cburch.logisim.proj.ProjectActions.doSave(project);
+        mainFile = project.getLogisimFile().getLoader().getMainFile();
+        if (!saved || mainFile == null) {
+          appendLog("电路未保存，已取消端口映射。");
+          return;
+        }
+      }
+      resolvedBitName = FpgaImplementation.bitstreamFileName(mainFile.getName());
+    }
     JFileChooser chooser = JFileChoosers.createAt(
         new java.io.File(AppPreferences.FPGA_Workspace.get()));
     chooser.setDialogTitle("选择 FPGA 工程保存目录");
@@ -255,10 +305,13 @@ final class FpgaWorkbench extends JFrame {
       return;
     }
     final java.nio.file.Path outputDirectory = chooser.getSelectedFile().toPath();
+    final FpgaTargetPlatform platform = selectedPlatform();
+    final String bitFileName = resolvedBitName;
     designChanged = false;
     buildingBitstream = false;
     lastProjectDirectory = null;
     lastTopModule = null;
+    lastBitstreamName = bitFileName;
     mappingComplete = false;
     synthesisComplete = false;
     bitstreamComplete = false;
@@ -279,7 +332,7 @@ final class FpgaWorkbench extends JFrame {
         exportThread = Thread.currentThread();
         try {
           return new LoongSimFpgaFlow().generateVerilog(project, circuit, outputDirectory,
-              FpgaWorkbench.this::appendLog);
+              platform, FpgaWorkbench.this::appendLog);
         } finally {
           exportThread = null;
         }
@@ -303,12 +356,12 @@ final class FpgaWorkbench extends JFrame {
         } finally {
           setBusy(false);
         }
-        if (completed != null) startPortMapping(completed);
+        if (completed != null) startPortMapping(completed, platform);
       }
     }.execute();
   }
 
-  private void startPortMapping(LoongSimFpgaFlow.ExportResult result) {
+  private void startPortMapping(LoongSimFpgaFlow.ExportResult result, FpgaTargetPlatform platform) {
     if (result.getPorts().isEmpty()) {
       buildingBitstream = false;
       mappingStatus.setText("缺少端口");
@@ -316,7 +369,7 @@ final class FpgaWorkbench extends JFrame {
       appendLog("未找到可映射的顶层端口，无法生成 constraints.xdc。");
       return;
     }
-    java.util.Map<String, String> mappings = FpgaMappingDialog.show(owner, result.getPorts());
+    java.util.Map<String, String> mappings = FpgaMappingDialog.show(owner, result.getPorts(), platform);
     if (mappings == null) {
       buildingBitstream = false;
       mappingStatus.setText("未完成映射");
@@ -331,7 +384,7 @@ final class FpgaWorkbench extends JFrame {
       @Override
       protected Void doInBackground() throws Exception {
         new LoongSimFpgaFlow().completeMapping(result.getProjectDirectory(), result.getTopModule(),
-            result.getPorts(), mappings, FpgaWorkbench.this::appendLog);
+            result.getPorts(), mappings, platform, FpgaWorkbench.this::appendLog);
         return null;
       }
 
@@ -404,10 +457,52 @@ final class FpgaWorkbench extends JFrame {
 
   private void setBusy(boolean busy) {
     this.busy = busy;
+    targetSelector.setEnabled(!busy);
     mappingButton.setEnabled(!busy);
     generateButton.setEnabled(!busy && mappingComplete && lastProjectDirectory != null);
-    detectButton.setEnabled(!busy && FpgaToolchain.isWindows());
+    detectButton.setEnabled(!busy && !selectedPlatform().isRemote() && FpgaToolchain.isWindows());
     programButton.setEnabled(!busy && bitstreamComplete);
+  }
+
+  private FpgaTargetPlatform selectedPlatform() {
+    FpgaTargetPlatform selected = (FpgaTargetPlatform) targetSelector.getSelectedItem();
+    return selected == null ? FpgaTargetPlatform.LOONGSON_BOX : selected;
+  }
+
+  private void applyTargetPlatform(boolean logChange) {
+    FpgaTargetPlatform platform = selectedPlatform();
+    boardCardValue.setText(platform.boardTitle());
+    boardCardNote.setText(platform.deviceLabel());
+    if (platform.isRemote()) {
+      step3TitleLabel.setVisible(false);
+      step3DescLabel.setVisible(false);
+      detectButton.setVisible(false);
+      programButton.setVisible(false);
+    } else {
+      step3TitleLabel.setVisible(true);
+      step3DescLabel.setVisible(true);
+      step3TitleLabel.setText("03  下载到 FPGA");
+      step3DescLabel.setText("<html>将电路下载到实验箱</html>");
+      detectButton.setVisible(true);
+      programButton.setVisible(true);
+      programButton.setText("3. 下载到 FPGA");
+      programButton.setToolTipText("位流生成成功后，自动检查设备并下载到 FPGA");
+    }
+    if (logChange && lastProjectDirectory != null) {
+      mappingComplete = false;
+      synthesisComplete = false;
+      bitstreamComplete = false;
+      lastProjectDirectory = null;
+      lastTopModule = null;
+      mappingStatus.setText("未映射");
+      yosysStatus.setText("等待端口映射");
+      implementationStatus.setText("等待端口映射");
+    }
+    setBusy(busy);
+    if (logChange) {
+      appendLog("已切换目标平台: " + platform.displayName()
+          + (platform.isRemote() ? "（第 2 步生成 design.bit 后请直接到工程目录上传）" : ""));
+    }
   }
 
   private interface BackgroundAction { void run() throws Exception; }
@@ -432,13 +527,17 @@ final class FpgaWorkbench extends JFrame {
     implementationStatus.setText("生成中");
     final java.nio.file.Path directory = lastProjectDirectory;
     final String top = lastTopModule;
+    final FpgaTargetPlatform platform = selectedPlatform();
+    final String bitFileName = lastBitstreamName;
     executeAction("布局布线并生成位流", () -> {
-          new FpgaImplementation().buildBitstream(directory, top, this::appendLog);
+          new FpgaImplementation().buildBitstream(directory, top, platform, bitFileName, this::appendLog);
           ensureDesignCurrent();
         }, () -> {
           bitstreamComplete = true;
           implementationStatus.setText("已生成");
-          appendLog("位流生成完成。请点击“3. 下载到 FPGA”；无需再次执行综合或布局布线。");
+          appendLog(platform.isRemote()
+              ? "位流生成完成: " + directory.resolve(bitFileName) + "，请直接到工程目录上传至远程 FPGA 实验平台。"
+              : "位流生成完成。请点击“3. 下载到 FPGA”；无需再次执行综合或布局布线。");
         }, () -> implementationStatus.setText("失败"));
   }
 

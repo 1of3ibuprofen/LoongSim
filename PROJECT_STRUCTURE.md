@@ -1,3 +1,3 @@
 # 项目结构
 
-文档已迁移至 [docs/development/project-structure.md](docs/development/project-structure.md)。
+文档已整合至 [docs/developer-guide.md](docs/developer-guide.md#1-仓库目录结构)。

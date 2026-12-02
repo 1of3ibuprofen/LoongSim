@@ -8,7 +8,8 @@ param(
     [string]$FtdiDriverDirectory,
     [string]$XilinxDriverDirectory,
     [string]$XilinxFirmwareDirectory,
-    [ValidateRange(0,65535)][int]$InstallerRevision = 0
+    [ValidateRange(0,65535)][int]$InstallerRevision = 0,
+    [string]$BranchLabel = 'master'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -30,7 +31,7 @@ foreach ($required in @($jpackage, (Join-Path $WixHome 'candle.exe'), (Join-Path
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repo "dist/LoongSim-$appVersion" }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
-$prefix = "LoongSim-$appVersion-master-windows-x64"
+$prefix = "LoongSim-$appVersion-$BranchLabel-windows-x64"
 $exe = Join-Path $OutputDirectory "$prefix-setup-unsigned.exe"
 $msi = Join-Path $OutputDirectory "$prefix-unsigned.msi"
 if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $msi)) { throw 'Installer already exists; use a new output directory.' }
@@ -136,7 +137,7 @@ foreach ($file in @($exe,$msi)) {
     [IO.File]::WriteAllText("$file.sha256","$hash  $(Split-Path $file -Leaf)`n",[Text.Encoding]::ASCII)
 }
 $info = [ordered]@{
-    platform='windows-x64'; version=$appVersion; branch='master'; signed=$false
+    platform='windows-x64'; version=$appVersion; branch=$BranchLabel; signed=$false
     installerRevision=$InstallerRevision; bundleVersion=$bundleVersion
     cableDrivers=[ordered]@{ftdi=$true; xilinx=[bool]$XilinxDriverDirectory}
     sourceCommit=$buildInfo.sourceCommit; uncommittedChanges=$buildInfo.uncommittedChanges

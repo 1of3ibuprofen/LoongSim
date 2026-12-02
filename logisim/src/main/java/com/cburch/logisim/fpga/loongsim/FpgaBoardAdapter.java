@@ -23,7 +23,7 @@ final class FpgaBoardAdapter {
       Map<String, String> mappings) throws IOException {
     List<String> lines = new ArrayList<>();
     lines.add(PREFIX + circuit);
-    lines.add("// Circuit values stay logical; board LEDs are active low.");
+    lines.add("// Circuit values stay logical; board active-low LEDs, resetn, and btn_step are inverted.");
     lines.add("module " + top + "(" + ports.stream().map(FpgaPort::getName)
         .collect(Collectors.joining(", ")) + ");");
     for (FpgaPort port : ports) {
@@ -31,12 +31,15 @@ final class FpgaBoardAdapter {
           : port.getDirection() == FpgaResource.Direction.OUTPUT ? "output" : "inout";
       lines.add("  " + direction + " " + range(port) + port.getName() + ";");
       if (inverted(port, mappings)) {
-        lines.add("  wire " + range(port) + "s_board_value_" + port.getName() + ";");
+        String boardValue = "s_board_value_" + port.getName();
+        lines.add("  wire " + range(port) + boardValue + ";");
         BigInteger mask = inversionMask(port, mappings);
-        String value = "s_board_value_" + port.getName();
+        boolean isInput = port.getDirection() == FpgaResource.Direction.INPUT;
+        String source = isInput ? port.getName() : boardValue;
+        String target = isInput ? boardValue : port.getName();
         String adapted = mask.equals(BigInteger.ONE.shiftLeft(port.getWidth()).subtract(BigInteger.ONE))
-            ? "~" + value : value + " ^ " + port.getWidth() + "'h" + mask.toString(16);
-        lines.add("  assign " + port.getName() + " = " + adapted + ";");
+            ? "~" + source : source + " ^ " + port.getWidth() + "'h" + mask.toString(16);
+        lines.add("  assign " + target + " = " + adapted + ";");
       }
     }
     lines.add("  " + circuit + " circuit_instance (");
@@ -62,9 +65,15 @@ final class FpgaBoardAdapter {
 
   static MappingResult applyMapping(Path project, String top, List<FpgaPort> ports,
       Map<String, String> mappings, List<FpgaPort> targets) throws IOException {
+    return applyMapping(project, top, ports, mappings, targets, FpgaTargetPlatform.LOONGSON_BOX);
+  }
+
+  static MappingResult applyMapping(Path project, String top, List<FpgaPort> ports,
+      Map<String, String> mappings, List<FpgaPort> targets,
+      FpgaTargetPlatform platform) throws IOException {
     String logical = logicalModule(project);
     if (mappings.values().stream().anyMatch(LoongSimBoardCatalog::isVirtualResource)) {
-      FpgaDisplayMapping display = new FpgaDisplayMapping(ports, targets, mappings);
+      FpgaDisplayMapping display = new FpgaDisplayMapping(ports, targets, mappings, platform);
       display.write(project, top, logical, PREFIX);
       return new MappingResult(display.physicalPorts, display.physicalMappings);
     }
@@ -98,19 +107,26 @@ final class FpgaBoardAdapter {
   }
 
   private static BigInteger inversionMask(FpgaPort port, Map<String, String> mappings) {
-    if (port.getDirection() != FpgaResource.Direction.OUTPUT) return BigInteger.ZERO;
-    if (LoongSimBoardCatalog.isActiveLowLed(mappings.get(port.getName()))) {
+    boolean isInput = port.getDirection() == FpgaResource.Direction.INPUT;
+    boolean isOutput = port.getDirection() == FpgaResource.Direction.OUTPUT;
+    if (!isInput && !isOutput) return BigInteger.ZERO;
+    if (matchesActiveLow(mappings.get(port.getName()), isInput)) {
       return BigInteger.ONE.shiftLeft(port.getWidth()).subtract(BigInteger.ONE);
     }
     BigInteger mask = BigInteger.ZERO;
     if (port.getWidth() > 1) {
       for (int bit = 0; bit < port.getWidth(); bit++) {
-        if (LoongSimBoardCatalog.isActiveLowLed(mappings.get(port.getName() + "[" + bit + "]"))) {
+        if (matchesActiveLow(mappings.get(port.getName() + "[" + bit + "]"), isInput)) {
           mask = mask.setBit(bit);
         }
       }
     }
     return mask;
+  }
+
+  private static boolean matchesActiveLow(String resourceId, boolean isInput) {
+    return isInput ? LoongSimBoardCatalog.isActiveLowInput(resourceId)
+        : LoongSimBoardCatalog.isActiveLowLed(resourceId);
   }
 
   private static String range(FpgaPort port) {

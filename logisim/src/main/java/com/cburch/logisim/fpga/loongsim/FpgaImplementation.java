@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -48,8 +49,30 @@ public final class FpgaImplementation {
     }
   }
 
+  public static String bitstreamFileName(String circFileName) {
+    if (circFileName == null || circFileName.isBlank()) return FpgaBuildArtifacts.DEFAULT_BITSTREAM;
+    String base = circFileName.trim().replaceFirst("(?i)\\.circ$", "");
+    String sanitized = base.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+    return sanitized.isEmpty() ? FpgaBuildArtifacts.DEFAULT_BITSTREAM : sanitized + ".bit";
+  }
+
   public void buildBitstream(Path project, String top, Consumer<String> sink)
       throws IOException, InterruptedException {
+    buildBitstream(project, top, FpgaTargetPlatform.LOONGSON_BOX, sink);
+  }
+
+  public void buildBitstream(Path project, String top, FpgaTargetPlatform platform,
+      Consumer<String> sink)
+      throws IOException, InterruptedException {
+    buildBitstream(project, top, platform, FpgaBuildArtifacts.DEFAULT_BITSTREAM, sink);
+  }
+
+  public Path buildBitstream(Path project, String top, FpgaTargetPlatform platform,
+      String bitstreamFileName, Consumer<String> sink)
+      throws IOException, InterruptedException {
+    platform = platform == null ? FpgaTargetPlatform.LOONGSON_BOX : platform;
+    String bitFile = (bitstreamFileName == null || bitstreamFileName.isBlank())
+        ? FpgaBuildArtifacts.DEFAULT_BITSTREAM : bitstreamFileName;
     project = project.toAbsolutePath().normalize();
     FpgaToolchain tools = FpgaToolchain.discover();
     tools.requireImplementation();
@@ -57,10 +80,11 @@ public final class FpgaImplementation {
     FpgaBuildArtifacts.verifySynthesis(project);
     FpgaBuildArtifacts.clearImplementation(project);
     writeImplementationXdc(project, sink);
-    log(sink, "开始布局布线，目标器件: " + LoongSimBoardCatalog.DEVICE);
+    log(sink, "开始布局布线，目标器件: " + LoongSimBoardCatalog.DEVICE_LABEL);
     FpgaToolProcess.run(tools, project, List.of(tools.nextpnr().toString(),
         "--device", LoongSimBoardCatalog.DEVICE, "--json", "yosys-netlist.json",
-        "-o", "xdc=implementation.xdc", "-o", "fasm=design.fasm", "--freq", "100", "--write", "routed.json",
+        "-o", "xdc=implementation.xdc", "-o", "fasm=design.fasm",
+        "--freq", String.valueOf(platform.clockMHz()), "--write", "routed.json",
         "--report", "timing.json"), "place-route.log", sink);
     FpgaBuildArtifacts.requireOutput(project.resolve("design.fasm"));
     FpgaBuildArtifacts.requireOutput(project.resolve("timing.json"));
@@ -72,9 +96,11 @@ public final class FpgaImplementation {
     FpgaToolProcess.run(tools, project, List.of(tools.frames2bit().toString(),
         "--part_file", tools.database().resolve(LoongSimBoardCatalog.DEVICE + "/part.yaml").toString(),
         "--part_name", LoongSimBoardCatalog.DEVICE, "--frm_file", "design.frames",
-        "--output_file", "design.bit"), "bitstream.log", sink);
-    FpgaBuildArtifacts.recordImplementation(project);
-    log(sink, "位流生成完成: " + project.resolve("design.bit"));
+        "--output_file", bitFile), "bitstream.log", sink);
+    FpgaBuildArtifacts.recordImplementation(project, bitFile);
+    Path result = project.resolve(bitFile);
+    log(sink, "位流生成完成: " + result);
+    return result;
   }
 
   public void detect(Path logDirectory, String cable, Consumer<String> sink)
@@ -108,11 +134,11 @@ public final class FpgaImplementation {
     detection.add("--detect");
     FpgaToolProcess.run(tools, project, detection, "device-detect.log", sink);
     verifyDetectedDevice(project);
-    FpgaBuildArtifacts.verifyImplementation(project);
+    Path bitstream = FpgaBuildArtifacts.verifiedBitstream(project);
     if (!designCurrent.getAsBoolean()) throw new IOException("电路已修改，已停止下载，请重新生成位流");
     // No --write-flash: default FPGA SRAM programming is lost on power-off.
     List<String> download = loaderCommand(tools, resolved, sink);
-    download.add("design.bit");
+    download.add(bitstream.getFileName().toString());
     FpgaToolProcess.run(tools, project, download, "program.log", sink);
     if (!configurationSucceeded(Files.readString(project.resolve("logs/program.log"), StandardCharsets.UTF_8))) {
       throw new IOException("下载工具未确认 FPGA 的 INIT/DONE 成功状态，请检查 logs/program.log 后重试");

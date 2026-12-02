@@ -1,5 +1,3 @@
-# 旧世界 Loongnix 历史资料
+# Loongnix 构建与发行说明
 
-文档已归档至 [docs/archive/loongnix-build-and-release.md](docs/archive/loongnix-build-and-release.md)。
-
-当前构建方式见[开发文档](docs/development/README.md)。
+Loongnix 构建与发行说明已整合至 [开发、架构与打包指南](docs/developer-guide.md#7-附录历史-loongnix-构建参考)。
