@@ -320,7 +320,8 @@ public class SelectTool extends AbstractTool {
         if (dx >= -halfSize && dx <= halfSize && dy >= -halfSize && dy <= halfSize) {
           if (shape.canMoveHandle(han)) {
             curAction = MOVE_HANDLE;
-            curGesture = new HandleGesture(han, 0, 0, e.getModifiersEx());
+            Handle target = han.equals(beforePressHandle) ? beforePressHandle : han;
+            curGesture = new HandleGesture(target, 0, 0, e.getModifiersEx());
             repaintArea(canvas);
             return;
           } else if (clicked == null) {
@@ -390,6 +391,9 @@ public class SelectTool extends AbstractTool {
       if (o != null) {
         Handle han = o.canDeleteHandle(loc);
         if (han != null) {
+          if (action == MOVE_HANDLE && curGesture != null && han.equals(curGesture.getHandle())) {
+            han = curGesture.getHandle();
+          }
           selection.setHandleSelected(han);
         } else {
           han = o.canInsertHandle(loc);
@@ -420,8 +424,8 @@ public class SelectTool extends AbstractTool {
           canvas.doAction(act);
           Handle result = act.getNewHandle();
           if (result != null) {
-            Handle h = result.getObject().canDeleteHandle(result.getLocation());
-            selection.setHandleSelected(h);
+            boolean canDelete = result.getObject().canDeleteHandle(result.getLocation()) != null;
+            selection.setHandleSelected(canDelete ? result : null);
           }
         }
         break;
