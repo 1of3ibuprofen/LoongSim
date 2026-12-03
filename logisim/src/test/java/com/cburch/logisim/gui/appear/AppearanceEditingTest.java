@@ -16,6 +16,7 @@ import com.cburch.draw.shapes.Poly;
 import com.cburch.logisim.data.Location;
 import com.cburch.logisim.file.Loader;
 import com.cburch.logisim.file.LogisimFile;
+import com.cburch.logisim.gui.menu.LogisimMenuBar;
 import com.cburch.logisim.proj.Project;
 import java.awt.event.MouseEvent;
 import java.util.List;
@@ -86,7 +87,6 @@ public class AppearanceEditingTest {
         var view = new AppearanceView();
         view.setCircuit(project, project.getCircuitState());
         var canvas = view.getCanvas();
-        var tool = canvas.getTool();
         var first = Location.create(40, 40);
         var second = Location.create(100, 40);
         var third = Location.create(100, 100);
@@ -99,8 +99,7 @@ public class AppearanceEditingTest {
         assertVertices(polyline, first, second, first, fourth);
         assertSame(polyline.getHandles(null).get(2), canvas.getSelection().getSelectedHandle());
 
-        tool.mousePressed(canvas, mouse(canvas, MouseEvent.MOUSE_PRESSED, first));
-        tool.mouseReleased(canvas, mouse(canvas, MouseEvent.MOUSE_RELEASED, first));
+        click(canvas, first);
         assertSame(polyline.getHandles(null).get(2), canvas.getSelection().getSelectedHandle());
 
         var separated = Location.create(60, 60);
@@ -118,6 +117,88 @@ public class AppearanceEditingTest {
         project.getSimulator().shutDown();
       }
     });
+  }
+
+  @Test
+  public void minimumSizeShapesKeepTheMovedVertexSelectedAfterOverlap() throws Exception {
+    SwingUtilities.invokeAndWait(() -> {
+      var project = new Project(LogisimFile.createNew(new Loader(null), null));
+      try {
+        var view = new AppearanceView();
+        view.setCircuit(project, project.getCircuitState());
+        var canvas = (AppearanceCanvas) view.getCanvas();
+        var first = Location.create(40, 40);
+        var second = Location.create(100, 40);
+        var third = Location.create(40, 100);
+        var moved = Location.create(60, 60);
+        for (boolean closed : new boolean[] {false, true}) {
+          var poly = new Poly(closed, closed ? List.of(first, second, third) : List.of(first, second));
+          canvas.getModel().addObjects(0, List.of(poly));
+          canvas.getSelection().setSelected(poly, true);
+
+          drag(canvas, second, first);
+          assertSame(poly.getHandles(null).get(1), canvas.getSelection().getSelectedHandle());
+          click(canvas, first);
+          assertSame(poly.getHandles(null).get(1), canvas.getSelection().getSelectedHandle());
+          var popup = new AppearanceEditPopup(canvas);
+          assertFalse(popup.isEnabled(LogisimMenuBar.REMOVE_CONTROL));
+
+          drag(canvas, first, moved);
+          if (closed) {
+            assertVertices(poly, first, moved, third);
+          } else {
+            assertVertices(poly, first, moved);
+          }
+          canvas.getSelection().clearSelected();
+          canvas.getModel().removeObjects(List.of(poly));
+        }
+      } finally {
+        project.getSimulator().shutDown();
+      }
+    });
+  }
+
+  @Test
+  public void undoingAnOverlappingMovePreservesWhichVertexIsSelected() throws Exception {
+    SwingUtilities.invokeAndWait(() -> {
+      var project = new Project(LogisimFile.createNew(new Loader(null), null));
+      try {
+        var view = new AppearanceView();
+        view.setCircuit(project, project.getCircuitState());
+        var canvas = view.getCanvas();
+        var first = Location.create(40, 40);
+        var second = Location.create(100, 40);
+        var third = Location.create(100, 100);
+        var fourth = Location.create(40, 100);
+        var polyline = new Poly(false, List.of(first, second, third, fourth));
+        canvas.getModel().addObjects(0, List.of(polyline));
+        canvas.getSelection().setSelected(polyline, true);
+
+        drag(canvas, third, first);
+        click(canvas, Location.create(70, 40));
+        click(canvas, first);
+        assertSame(polyline.getHandles(null).get(0), canvas.getSelection().getSelectedHandle());
+        project.undoAction();
+        assertVertices(polyline, first, second, third, fourth);
+        assertSame(polyline.getHandles(null).get(0), canvas.getSelection().getSelectedHandle());
+
+        click(canvas, third);
+        project.redoAction();
+        assertVertices(polyline, first, second, first, fourth);
+        assertSame(polyline.getHandles(null).get(2), canvas.getSelection().getSelectedHandle());
+        project.undoAction();
+        assertVertices(polyline, first, second, third, fourth);
+        assertSame(polyline.getHandles(null).get(2), canvas.getSelection().getSelectedHandle());
+      } finally {
+        project.getSimulator().shutDown();
+      }
+    });
+  }
+
+  private static void click(Canvas canvas, Location at) {
+    var tool = canvas.getTool();
+    tool.mousePressed(canvas, mouse(canvas, MouseEvent.MOUSE_PRESSED, at));
+    tool.mouseReleased(canvas, mouse(canvas, MouseEvent.MOUSE_RELEASED, at));
   }
 
   private static void drag(Canvas canvas, Location from, Location to) {

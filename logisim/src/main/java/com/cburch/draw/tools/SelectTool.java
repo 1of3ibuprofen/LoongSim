@@ -37,6 +37,7 @@ import com.cburch.draw.model.CanvasModel;
 import com.cburch.draw.model.CanvasObject;
 import com.cburch.draw.model.Handle;
 import com.cburch.draw.model.HandleGesture;
+import com.cburch.draw.shapes.Poly;
 import com.cburch.logisim.data.Attribute;
 import com.cburch.logisim.data.Bounds;
 import com.cburch.logisim.data.Location;
@@ -388,13 +389,13 @@ public class SelectTool extends AbstractTool {
     if (!dragEffective) {
       Location loc = dragEnd;
       CanvasObject o = getObjectAt(model, loc.getX(), loc.getY(), false);
-      if (o != null) {
+      Handle pressed = action == MOVE_HANDLE && curGesture != null ? curGesture.getHandle() : null;
+      if (pressed != null && pressed.getObject() instanceof Poly) {
+        selection.setHandleSelected(pressed);
+      } else if (o != null) {
         Handle han = o.canDeleteHandle(loc);
         if (han != null) {
-          if (action == MOVE_HANDLE && curGesture != null && han.equals(curGesture.getHandle())) {
-            han = curGesture.getHandle();
-          }
-          selection.setHandleSelected(han);
+          selection.setHandleSelected(han.equals(pressed) ? pressed : han);
         } else {
           han = o.canInsertHandle(loc);
           if (han != null) {
@@ -424,8 +425,10 @@ public class SelectTool extends AbstractTool {
           canvas.doAction(act);
           Handle result = act.getNewHandle();
           if (result != null) {
-            boolean canDelete = result.getObject().canDeleteHandle(result.getLocation()) != null;
-            selection.setHandleSelected(canDelete ? result : null);
+            CanvasObject shape = result.getObject();
+            boolean keepSelected =
+                shape instanceof Poly || shape.canDeleteHandle(result.getLocation()) != null;
+            selection.setHandleSelected(keepSelected ? result : null);
           }
         }
         break;
